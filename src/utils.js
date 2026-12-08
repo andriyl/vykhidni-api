@@ -1,13 +1,9 @@
-import 'dotenv/config'
-
+import { config } from './config.js'
+const { googleMaps } = config
 let logClients = []
 
 export function broadcastLog (message) {
-  const payload = JSON.stringify({
-    message,
-    time: new Date().toISOString()
-  })
-
+  const payload = JSON.stringify({ message, time: new Date().toISOString() })
   logClients.forEach((client) => {
     try {
       client.socket.send(payload)
@@ -18,11 +14,7 @@ export function broadcastLog (message) {
 }
 
 export function addLogClient (connection) {
-  if (!connection || !connection.socket) {
-    console.error('⚠️ Tried to add invalid WebSocket connection')
-    return
-  }
-
+  if (!connection?.socket) return void console.error('⚠️ Tried to add invalid WebSocket connection')
   const socket = connection.socket
   logClients.push({ socket })
 
@@ -50,9 +42,7 @@ export function parseDateParts (dateStr) {
   if (!dateStr || typeof dateStr !== 'string') return null
 
   let match = dateStr.match(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/)
-  if (match) {
-    return { year: +match[1], month: +match[2], day: +match[3] }
-  }
+  if (match) return { year: +match[1], month: +match[2], day: +match[3] }
 
   match = dateStr.match(/(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})/)
   if (match) {
@@ -85,13 +75,11 @@ export function parseDateParts (dateStr) {
       return { day: +match[1], month, year }
     }
   }
-
   return null
 }
 
 export function parseTimeParts (timeStr) {
   if (!timeStr || typeof timeStr !== 'string') return { hours: 0, minutes: 0 }
-
   const match = timeStr.match(/(\d{1,2})[:.](\d{2})/)
   if (!match) return { hours: 0, minutes: 0 }
   return { hours: +match[1], minutes: +match[2] }
@@ -210,7 +198,7 @@ async function geocodeNominatim (query) {
 }
 
 async function geocodeGoogle (query) {
-  const key = process.env.GOOGLE_MAPS_API_KEY
+  const key = googleMaps.apiKey
   // The value in .env is a placeholder until a real key is added.
   if (!key || key.length < 20) return null
 
