@@ -1,13 +1,9 @@
-import 'dotenv/config'
-
+import { config } from './config.js'
+const { googleMaps, nominatim } = config
 let logClients = []
 
 export function broadcastLog (message) {
-  const payload = JSON.stringify({
-    message,
-    time: new Date().toISOString()
-  })
-
+  const payload = JSON.stringify({ message, time: new Date().toISOString() })
   logClients.forEach((client) => {
     try {
       client.socket.send(payload)
@@ -18,11 +14,7 @@ export function broadcastLog (message) {
 }
 
 export function addLogClient (connection) {
-  if (!connection || !connection.socket) {
-    console.error('⚠️ Tried to add invalid WebSocket connection')
-    return
-  }
-
+  if (!connection?.socket) return void console.error('⚠️ Tried to add invalid WebSocket connection')
   const socket = connection.socket
   logClients.push({ socket })
 
@@ -50,9 +42,7 @@ export function parseDateParts (dateStr) {
   if (!dateStr || typeof dateStr !== 'string') return null
 
   let match = dateStr.match(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/)
-  if (match) {
-    return { year: +match[1], month: +match[2], day: +match[3] }
-  }
+  if (match) return { year: +match[1], month: +match[2], day: +match[3] }
 
   match = dateStr.match(/(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})/)
   if (match) {
@@ -78,20 +68,16 @@ export function parseDateParts (dateStr) {
     const month = +match[2]
     if (month >= 1 && month <= 12) {
       const year = match[3]
-        ? +match[3] < 100
-          ? +match[3] + 2000
-          : +match[3]
+        ? +match[3] < 100 ? +match[3] + 2000 : +match[3]
         : new Date().getFullYear()
       return { day: +match[1], month, year }
     }
   }
-
   return null
 }
 
 export function parseTimeParts (timeStr) {
   if (!timeStr || typeof timeStr !== 'string') return { hours: 0, minutes: 0 }
-
   const match = timeStr.match(/(\d{1,2})[:.](\d{2})/)
   if (!match) return { hours: 0, minutes: 0 }
   return { hours: +match[1], minutes: +match[2] }
@@ -118,8 +104,6 @@ export function toUnix (dateStr, timeStr) {
   return Math.floor(ms / 1000)
 }
 
-const EVENT_TIME_ZONE = 'Europe/Kiev'
-
 // Уніфікована дата для зберігання/відображення: "14 січня 2026".
 export function formatEventDate (unixTime) {
   if (unixTime == null) return ''
@@ -129,7 +113,7 @@ export function formatEventDate (unixTime) {
     day: 'numeric',
     month: 'long',
     year: 'numeric',
-    timeZone: EVENT_TIME_ZONE
+    timeZone: config.timeZone
   }).format(date)
   return String(text).replace(/\s*р\.?\s*$/u, '').trim()
 }
@@ -159,10 +143,6 @@ export function validateEvent (raw = {}) {
 
 const coordinatesCache = new Map()
 
-const LVIV_BBOX = '23.4,49.7,24.3,50.0'
-
-// Nominatim allows one request per second per IP.
-const GEOCODE_DELAY_MS = 1100
 let lastGeocodeAt = 0
 
 function normalizeAddress (address) {
@@ -190,16 +170,16 @@ function normalizeAddress (address) {
 }
 
 async function geocodeNominatim (query) {
-  const wait = lastGeocodeAt + GEOCODE_DELAY_MS - Date.now()
+  const wait = lastGeocodeAt + nominatim.delayMs - Date.now()
   if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
   lastGeocodeAt = Date.now()
 
   const response = await fetch(
     'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=ua' +
-      `&viewbox=${LVIV_BBOX}&bounded=1&q=${encodeURIComponent(query)}`,
+      `&viewbox=${nominatim.bbox}&bounded=1&q=${encodeURIComponent(query)}`,
     {
-      headers: { 'User-Agent': 'ChildrenEvents/1.0' },
-      signal: AbortSignal.timeout(10000)
+      headers: { 'User-Agent': nominatim.userAgent },
+      signal: AbortSignal.timeout(nominatim.timeoutMs)
     }
   )
   if (!response.ok) throw new Error(`Nominatim responded ${response.status}`)
@@ -210,14 +190,14 @@ async function geocodeNominatim (query) {
 }
 
 async function geocodeGoogle (query) {
-  const key = process.env.GOOGLE_MAPS_API_KEY
+  const key = googleMaps.apiKey
   // The value in .env is a placeholder until a real key is added.
   if (!key || key.length < 20) return null
 
   const response = await fetch(
     'https://maps.googleapis.com/maps/api/geocode/json' +
-      `?address=${encodeURIComponent(query)}&language=uk&region=ua&key=${key}`,
-    { signal: AbortSignal.timeout(10000) }
+      `?address=${encodeURIComponent(query)}&language=uk&region=${googleMaps.region}&key=${key}`,
+    { signal: AbortSignal.timeout(googleMaps.timeoutMs) }
   )
   if (!response.ok) throw new Error(`Google responded ${response.status}`)
   const data = await response.json()

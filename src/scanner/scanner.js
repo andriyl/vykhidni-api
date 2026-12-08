@@ -1,9 +1,21 @@
 import { PlaywrightCrawler, RequestQueue, log } from 'crawlee'
 import { prisma } from '../db/prisma.js'
 import { broadcastLog, formatEventDate, getCoordinates, toUnix } from '../utils.js'
-import { clickLoadMore, USER_AGENT } from './browser.js'
+import { clickLoadMore } from './browser.js'
 import { extractDetail, extractItems, getAction, normalizeActions } from './extract.js'
 import { classifyEventsForKids } from '../discovery/llm.js'
+import { config } from '../config.js'
+
+const {
+  maxConcurrency,
+  maxRequestRetries,
+  navigationTimeoutSecs,
+  requestHandlerTimeoutSecs,
+  defaultMaxPages,
+  hydrateLimit,
+  userAgent,
+  renderWaitMs
+} = config.scanner
 
 const activeScanState = {
   running: false,
@@ -49,9 +61,6 @@ export async function stopScan (reason = 'manual') {
   }
   return { stopped: true }
 }
-
-const DEFAULT_MAX_PAGES = 5
-const DEFAULT_HYDRATE_LIMIT = 100
 
 function pageNumber (url, param = 'page') {
   const escaped = param.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -230,7 +239,7 @@ export async function scanSites ({ siteId } = {}) {
       const seenUrls = new Set(existingUrls)
       const newEvents = []
 
-      let hydrateBudget = DEFAULT_HYDRATE_LIMIT
+      let hydrateBudget = hydrateLimit
       let hydrateFailures = 0
 
       const queueName = `site-${site.id}-${Date.now()}`
@@ -261,20 +270,14 @@ export async function scanSites ({ siteId } = {}) {
         if (activeScanState.stopped) break
         const crawler = new PlaywrightCrawler({
           requestQueue,
-          maxConcurrency: 3,
-          maxRequestRetries: 1,
-          navigationTimeoutSecs: 30,
-          requestHandlerTimeoutSecs: 120,
-          launchContext: {
-            userAgent: USER_AGENT
-          },
+          maxConcurrency,
+          maxRequestRetries,
+          navigationTimeoutSecs,
+          requestHandlerTimeoutSecs,
+          launchContext: { userAgent },
           async requestHandler ({ page, request, enqueueLinks }) {
-            if (activeScanState.stopped) {
-              throw new Error('SCAN_STOPPED')
-            }
-
-            // Let JS-heavy listings render before extracting.
-            await page.waitForTimeout(2500)
+            if (activeScanState.stopped) throw new Error('SCAN_STOPPED')
+            await page.waitForTimeout(renderWaitMs)
 
             if (paginationAction?.mode === 'loadMore') {
               const clicks = await clickLoadMore(
@@ -287,8 +290,7 @@ export async function scanSites ({ siteId } = {}) {
               }
             } else if (paginationAction) {
               try {
-                const maxPages =
-                  Number(paginationAction.maxPages) || DEFAULT_MAX_PAGES
+                const maxPages = Number(paginationAction.maxPages) || defaultMaxPages
                 const param = paginationAction.param || 'page'
 
                 if (paginationAction.selector) {
@@ -406,7 +408,7 @@ export async function scanSites ({ siteId } = {}) {
       log.info(`📦 ${site.name}: saved ${newEvents.length} events`)
       broadcastLog(
         `📦 ${site.name}: нових подій ${newEvents.length}` +
-          (stats.skipped ? `, пропущено ${stats.skipped}` : '')
+        (stats.skipped ? `, пропущено ${stats.skipped}` : '')
       )
       totalEvents += newEvents.length
     }

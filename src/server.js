@@ -1,4 +1,3 @@
-import 'dotenv/config'
 import Fastify from 'fastify'
 import fastifyCors from '@fastify/cors'
 import fastifyWebsocket from '@fastify/websocket'
@@ -7,25 +6,10 @@ import siteConfigRoutes from './routes/sites-config.js'
 import eventRoutes from './routes/events.js'
 import providerRoutes from './routes/providers.js'
 import { addLogClient, broadcastLog } from './utils.js'
+import { config } from './config.js'
 
+const { server: { port, host, corsOrigins }} = config
 const fastify = Fastify({ logger: true })
-
-const defaultOrigins = [
-  '*',
-  // 'http://localhost:4173',
-  // 'http://localhost:5173',
-  // 'http://localhost:5174',
-  // 'http://localhost:5175',
-  // 'http://127.0.0.1:5175',
-  // 'http://127.0.0.1:4173',
-  // 'http://127.0.0.1:5173',
-  // 'http://127.0.0.1:5174',
-  // 'http://127.0.0.1:5175'
-]
-
-const corsOrigins = process.env.CORS_ORIGINS
-  ? process.env.CORS_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean)
-  : defaultOrigins
 
 await fastify.register(fastifyCors, {
   origin: corsOrigins,
@@ -33,7 +17,6 @@ await fastify.register(fastifyCors, {
 })
 
 await fastify.register(fastifyWebsocket)
-
 fastify.register(eventRoutes)
 fastify.register(siteConfigRoutes)
 fastify.register(providerRoutes)
@@ -59,8 +42,4 @@ async function runScan (reply, request) {
 }
 
 fastify.post('/scan', async (request, reply) => runScan(reply, request))
-
-const port = Number(process.env.PORT) || 3000
-const host = process.env.HOST || '127.0.0.1'
-
 fastify.listen({ port, host })

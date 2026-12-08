@@ -1,11 +1,6 @@
-import 'dotenv/config'
 import { prisma } from '../db/prisma.js'
 
-const EVENT_STATUSES = new Set([
-  'DRAFT',
-  'APPROVED',
-  'REJECTED'
-])
+const EVENT_STATUSES = new Set(['DRAFT', 'APPROVED', 'REJECTED'])
 
 // GET /events?_start=0&_end=10
 export default async function eventRoutes (fastify) {

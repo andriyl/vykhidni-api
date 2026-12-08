@@ -1,4 +1,5 @@
 import { callLLM } from '../providers.js'
+import { config } from '../config.js'
 
 const MAX_HTML = 1800
 
@@ -103,7 +104,7 @@ function normalizeRecipe (parsed) {
 }
 
 async function callModel (prompt) {
-  const maxAttempts = 3
+  const { maxAttempts, retryDelayMs, rateLimitDelayMs } = config.gemini
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const result = await callLLM(prompt)
     if (result.text) {
@@ -115,7 +116,7 @@ async function callModel (prompt) {
     if (!retryable || attempt === maxAttempts) {
       return { data: null, usage: null }
     }
-    const delay = /429/i.test(message) ? 13000 : 1000 * attempt
+    const delay = /429/i.test(message) ? rateLimitDelayMs : retryDelayMs * attempt
     await new Promise((resolve) => setTimeout(resolve, delay))
   }
   return { data: null, usage: null }
