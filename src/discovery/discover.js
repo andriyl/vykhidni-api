@@ -12,9 +12,9 @@ import {
 } from './llm.js'
 import {
   autoScroll,
-  safeGoto,
-  USER_AGENT
+  safeGoto
 } from '../scanner/browser.js'
+import { config } from '../config.js'
 
 const DETAIL_FIELDS = ['title', 'date', 'time', 'location', 'image', 'description']
 
@@ -72,7 +72,7 @@ export async function discoverSite (rawUrl, { log = () => {}, useLLM = true } = 
   let llmTokens = 0
 
   const browser = await chromium.launch({ headless: true })
-  const context = await browser.newContext({ userAgent: USER_AGENT, viewport: { width: 1440, height: 1000 }, locale: 'uk-UA' })
+  const context = await browser.newContext({ userAgent: config.scanner.userAgent, viewport: { width: 1440, height: 1000 }, locale: 'uk-UA' })
 
   try {
     log(`🌐 Відкриваємо ${startUrl}`)

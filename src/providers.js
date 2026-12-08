@@ -1,7 +1,4 @@
-import 'dotenv/config'
-
-const DEFAULT_MODEL = 'gemini-3.5-flash-lite'
-const FREE_LIMITS = { rpm: 10, tpm: 250000, rpd: 500 }
+import { config } from './config.js'
 
 function makeGeminiProvider (id, key, model, name) {
   return {
@@ -10,7 +7,7 @@ function makeGeminiProvider (id, key, model, name) {
     key,
     model,
     enabled: true,
-    freeLimits: FREE_LIMITS,
+    freeLimits: config.gemini.freeLimits,
     async generate (prompt, opts) {
       const { GoogleGenerativeAI } = await import('@google/generative-ai')
       const genAI = new GoogleGenerativeAI(key)
@@ -29,18 +26,10 @@ function makeGeminiProvider (id, key, model, name) {
   }
 }
 
-// Gemini-аккаунти: GEMINI_API_KEY — перший, GEMINI_API_KEY_2, GEMINI_API_KEY_3, ... — додаткові.
-// Моделі: GEMINI_MODEL — за замовчуванням, GEMINI_MODEL_2, GEMINI_MODEL_3, ... — для додаткових акаунтів.
-const geminiAccounts = []
-for (let i = 0; ; i++) {
-  const key = i === 0 ? process.env.GEMINI_API_KEY : process.env[`GEMINI_API_KEY_${i + 1}`]
-  if (!key) break
-  const id = i === 0 ? 'gemini' : `gemini-${i + 1}`
-  const model = i === 0
-    ? (process.env.GEMINI_MODEL || DEFAULT_MODEL)
-    : (process.env[`GEMINI_MODEL_${i + 1}`] || process.env.GEMINI_MODEL || DEFAULT_MODEL)
-  geminiAccounts.push(makeGeminiProvider(id, key, model, i === 0 ? 'Gemini' : `Gemini ${i + 1}`))
-}
+// Акаунти й моделі задаються через env — див. config.gemini.accounts.
+const geminiAccounts = config.gemini.accounts.map(({ id, key, model, name }) =>
+  makeGeminiProvider(id, key, model, name)
+)
 
 function isQuotaError (err) {
   const msg = (err?.message || String(err)).toLowerCase()

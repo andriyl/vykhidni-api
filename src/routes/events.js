@@ -1,4 +1,3 @@
-import { getCoordinates, toUnix } from '../utils.js'
 import { prisma } from '../db/prisma.js'
 
 const EVENT_STATUSES = new Set(['DRAFT', 'APPROVED', 'REJECTED'])

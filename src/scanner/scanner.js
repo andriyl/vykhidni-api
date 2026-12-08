@@ -11,7 +11,10 @@ const {
   maxRequestRetries,
   navigationTimeoutSecs,
   requestHandlerTimeoutSecs,
-  defaultMaxPages
+  defaultMaxPages,
+  hydrateLimit,
+  userAgent,
+  renderWaitMs
 } = config.scanner
 
 const activeScanState = {
@@ -58,9 +61,6 @@ export async function stopScan (reason = 'manual') {
   }
   return { stopped: true }
 }
-
-const DEFAULT_MAX_PAGES = 5
-const DEFAULT_HYDRATE_LIMIT = 100
 
 function pageNumber (url, param = 'page') {
   const escaped = param.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -239,7 +239,7 @@ export async function scanSites ({ siteId } = {}) {
       const seenUrls = new Set(existingUrls)
       const newEvents = []
 
-      let hydrateBudget = DEFAULT_HYDRATE_LIMIT
+      let hydrateBudget = hydrateLimit
       let hydrateFailures = 0
 
       const queueName = `site-${site.id}-${Date.now()}`
@@ -277,7 +277,7 @@ export async function scanSites ({ siteId } = {}) {
           launchContext: { userAgent },
           async requestHandler ({ page, request, enqueueLinks }) {
             if (activeScanState.stopped) throw new Error('SCAN_STOPPED')
-            await page.waitForTimeout(2500) // Let JS-heavy listings render before extracting
+            await page.waitForTimeout(renderWaitMs)
 
             if (paginationAction?.mode === 'loadMore') {
               const clicks = await clickLoadMore(
