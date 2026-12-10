@@ -1,5 +1,7 @@
 import { config } from './config.js'
+import { logger } from './logger.js'
 const { googleMaps, nominatim } = config
+const log = logger.child({ module: 'utils' })
 let logClients = []
 
 export function broadcastLog (message) {
@@ -8,13 +10,13 @@ export function broadcastLog (message) {
     try {
       client.socket.send(payload)
     } catch (err) {
-      console.error('Failed to send log:', err)
+      log.error({ err }, 'Failed to send log')
     }
   })
 }
 
 export function addLogClient (connection) {
-  if (!connection?.socket) return void console.error('⚠️ Tried to add invalid WebSocket connection')
+  if (!connection?.socket) return void log.error('⚠️ Tried to add invalid WebSocket connection')
   const socket = connection.socket
   logClients.push({ socket })
 
@@ -233,7 +235,7 @@ export async function getCoordinates (address) {
         return coords
       }
     } catch (error) {
-      console.error('Geocoding error:', error.message)
+      log.error({ err: error, address }, 'Geocoding error')
     }
   }
   return null

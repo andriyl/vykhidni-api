@@ -29,7 +29,12 @@ const env = envSchema({
       PORT: { type: 'integer', default: 3000 },
       HOST: { type: 'string', default: '127.0.0.1' },
       // Список через кому або "*" — дозволити всі origins.
-      CORS_ORIGINS: { type: 'string', default: DEFAULT_CORS_ORIGINS }
+      CORS_ORIGINS: { type: 'string', default: DEFAULT_CORS_ORIGINS },
+      LOG_LEVEL: {
+        type: 'string',
+        enum: ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'],
+        default: 'info'
+      }
     },
     // Додаткові Gemini-акаунти: GEMINI_API_KEY_2, GEMINI_MODEL_2, ...
     patternProperties: {
@@ -63,6 +68,9 @@ export const config = {
     corsOrigins
   },
   databaseUrl: env.DATABASE_URL,
+  log: {
+    level: env.LOG_LEVEL
+  },
   timeZone: 'Europe/Kiev', // часова зона подій для форматування дат
   gemini: {
     accounts: geminiAccounts,
