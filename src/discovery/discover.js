@@ -88,15 +88,17 @@ export async function discoverSite (
     const jsonLd = await extractJsonLd(page)
     const microdata = jsonLd ? null : await extractMicrodata(page)
 
-    const { html: rawHtml, root: htmlRoot } = await page.evaluate(() => {
-      const root = document.querySelector('.catalog') || document.querySelector('[class*="catalog"]') || document.querySelector('main') || document.body
+    const { html: rawHtml, root: htmlRoot } = await page.evaluate((minLinks) => {
+      const candidates = ['.catalog', '[class*="catalog"]', 'main']
+        .map((selector) => document.querySelector(selector))
+      const root = candidates.find((el) => el && el.querySelectorAll('a[href]').length >= minLinks) || document.body
       const clone = root.cloneNode(true)
       clone.querySelectorAll('header, nav, footer, .preloader, .mobile-menu, script, style, svg, iframe, noscript').forEach((el) => el.remove())
       return {
         html: clone.innerHTML,
         root: `${root.tagName.toLowerCase()}.${String(root.className).trim().split(/\s+/).join('.')}`
       }
-    })
+    }, config.discovery.minRootLinks)
     const fullHtml = pruneHtml(rawHtml, 25000)
     logger.debug({
       root: htmlRoot,
