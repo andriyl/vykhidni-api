@@ -15,6 +15,7 @@ import {
   safeGoto
 } from '../scanner/browser.js'
 import { config } from '../config.js'
+import { logger as rootLogger } from '../logger.js'
 
 const DETAIL_FIELDS = ['title', 'date', 'time', 'location', 'image', 'description']
 
@@ -64,7 +65,10 @@ async function detailSnippet (page) {
   } catch { return '' }
 }
 
-export async function discoverSite (rawUrl, { log = () => {}, useLLM = true } = {}) {
+export async function discoverSite (
+  rawUrl,
+  { log = () => {}, useLLM = true, logger = rootLogger.child({ module: 'discovery' }) } = {}
+) {
   const startUrl = normalizeStartUrl(rawUrl)
   const startedAt = new Date()
   const warnings = []
@@ -84,13 +88,23 @@ export async function discoverSite (rawUrl, { log = () => {}, useLLM = true } = 
     const jsonLd = await extractJsonLd(page)
     const microdata = jsonLd ? null : await extractMicrodata(page)
 
-    const rawHtml = await page.evaluate(() => {
+    const { html: rawHtml, root: htmlRoot } = await page.evaluate(() => {
       const root = document.querySelector('.catalog') || document.querySelector('[class*="catalog"]') || document.querySelector('main') || document.body
       const clone = root.cloneNode(true)
       clone.querySelectorAll('header, nav, footer, .preloader, .mobile-menu, script, style, svg, iframe, noscript').forEach((el) => el.remove())
-      return clone.innerHTML
+      return {
+        html: clone.innerHTML,
+        root: `${root.tagName.toLowerCase()}.${String(root.className).trim().split(/\s+/).join('.')}`
+      }
     })
     const fullHtml = pruneHtml(rawHtml, 25000)
+    logger.debug({
+      root: htmlRoot,
+      rawLength: rawHtml.length,
+      sentLength: fullHtml.length,
+      jsonLd: Boolean(jsonLd),
+      microdata: Boolean(microdata)
+    }, 'HTML списку для LLM')
 
     log('🤖 Запит до LLM за селекторами списку подій...')
     let listData = null
@@ -102,8 +116,12 @@ export async function discoverSite (rawUrl, { log = () => {}, useLLM = true } = 
       listUsage = result.usage
       llmCalls += 1
       llmTokens += listUsage?.totalTokenCount || 0
-      if (!listData?.item) break
+      if (!listData?.item) {
+        logger.debug({ attempt }, 'LLM не повернув item')
+        break
+      }
       const count = await page.evaluate((sel) => { try { return document.querySelectorAll(sel).length } catch { return 0 } }, listData.item)
+      logger.debug({ attempt, recipe: listData, matches: count }, 'Рецепт списку від LLM')
       if (count > 0) break
       rejectedSelectors.push(listData.item)
     }
@@ -120,6 +138,16 @@ export async function discoverSite (rawUrl, { log = () => {}, useLLM = true } = 
 
     const preview = await extractItems(page, recipe)
     log(`📦 Знайдено подій: ${preview.length}`)
+    if (logger.isLevelEnabled('debug')) {
+      // Ті самі картки без валідатора й без вимоги URL — видно, що саме відкинуто.
+      const raw = await extractItems(page, { ...recipe, requireUrl: false }, { validate: false })
+      logger.debug({
+        item: recipe.item,
+        extracted: raw.length,
+        valid: preview.length,
+        sample: raw.slice(0, 3).map(({ title, date, time, url }) => ({ title, date, time, url }))
+      }, 'Картки до і після валідатора')
+    }
     if (!preview.length) warnings.push('Не знайдено жодної події')
 
     const detailUrl = (preview || []).map((e) => e?.url).filter(Boolean)[0] || null

@@ -109,7 +109,9 @@ async function callModel (prompt) {
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const result = await callLLM(prompt)
     if (result.text) {
-      return { data: extractJson(result.text), usage: result.usage }
+      const data = extractJson(result.text)
+      if (!data) log.debug({ text: result.text.slice(0, 1000) }, 'LLM повернув не JSON')
+      return { data, usage: result.usage }
     }
     const message = result.error || ''
     const retryable = /503|429|Service Unavailable|high demand|quota|exhausted/i.test(message)
@@ -198,7 +200,10 @@ ${html}
 
   const result = await callModel(prompt)
   const data = normalizeRecipe(result.data)
-  if (!data || !data.item) return { data: null, usage: result.usage }
+  if (!data || !data.item) {
+    log.debug({ raw: result.data }, 'Рецепт списку без item')
+    return { data: null, usage: result.usage }
+  }
   return { data, usage: result.usage }
 }
 

@@ -1,5 +1,6 @@
 import { prisma } from '../db/prisma.js'
 import { broadcastLog } from '../utils.js'
+import { logger } from '../logger.js'
 import {
   discoverSite,
   normalizeStartUrl
@@ -21,10 +22,15 @@ function parseId (value) {
  * Прогрес виводиться через broadcastLog (/logs WS) та зберігається в discoveryReport.
  */
 async function runDiscoveryJob (id, url, { name, useLLM = true, previous = null } = {}) {
-  const log = (message) => broadcastLog(`[#${id}] ${message}`)
+  const discoveryLog = logger.child({ module: 'discovery', siteId: id })
+  // Живий лог адмінки (WebSocket) + той самий текст у pino (pm2 logs).
+  const log = (message) => {
+    discoveryLog.info(message)
+    broadcastLog(`[#${id}] ${message}`)
+  }
 
   try {
-    const result = await discoverSite(url, { log, useLLM })
+    const result = await discoverSite(url, { log, useLLM, logger: discoveryLog })
 
     const updated = await prisma.siteConfig.update({
       where: { id },
