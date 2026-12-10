@@ -389,6 +389,11 @@ export async function extractItems (
           if (value) row[field] = value
         }
 
+        // Картка сама може бути посиланням (<a class="event-card">):
+        // querySelectorAll шукає лише нащадків, тож беремо її власний href.
+        if (!row.url && root.tagName === 'A' && root.getAttribute('href')) {
+          row.url = abs(root.getAttribute('href'))
+        }
         if (!row.url) row.url = pick(root, linkChain, 'link')
         if (!row.url) {
           const propUrl = root.querySelector('[itemprop="url"]')
