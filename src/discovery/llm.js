@@ -3,9 +3,7 @@ import { config } from '../config.js'
 import { logger } from '../logger.js'
 
 const log = logger.child({ module: 'llm' })
-
 const MAX_HTML = 1800
-
 const ALLOWED_ATTRIBUTES = new Set([
   'class',
   'id',

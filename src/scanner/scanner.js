@@ -8,7 +8,6 @@ import { config } from '../config.js'
 import { logger } from '../logger.js'
 
 const log = logger.child({ module: 'scanner' })
-
 const {
   maxConcurrency,
   maxRequestRetries,
