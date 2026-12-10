@@ -90,6 +90,11 @@ export const config = {
     timeoutMs: 10000,
     userAgent: 'ChildrenEvents/1.0'
   },
+  discovery: {
+    // Корінь списку подій має містити хоча б стільки посилань,
+    // інакше це банер/хлібні крихти, і беремо наступного кандидата.
+    minRootLinks: 5
+  },
   scanner: {
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36',
     defaultMaxPages: 5,
