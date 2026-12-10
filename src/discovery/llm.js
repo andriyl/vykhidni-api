@@ -1,5 +1,8 @@
 import { callLLM } from '../providers.js'
 import { config } from '../config.js'
+import { logger } from '../logger.js'
+
+const log = logger.child({ module: 'llm' })
 
 const MAX_HTML = 1800
 
@@ -112,7 +115,7 @@ async function callModel (prompt) {
     }
     const message = result.error || ''
     const retryable = /503|429|Service Unavailable|high demand|quota|exhausted/i.test(message)
-    console.warn(`LLM attempt ${attempt}/${maxAttempts} failed: ${message}`)
+    log.warn(`LLM attempt ${attempt}/${maxAttempts} failed: ${message}`)
     if (!retryable || attempt === maxAttempts) {
       return { data: null, usage: null }
     }
@@ -229,7 +232,7 @@ ${JSON.stringify(items)}
     if (!Array.isArray(results) || results.length !== events.length) return null
     return results.map((v) => Boolean(v))
   } catch (error) {
-    console.warn('LLM classify failed:', error?.message)
+    log.warn({ err: error }, 'LLM classify failed')
     return null
   }
 }

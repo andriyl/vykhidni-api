@@ -1,10 +1,13 @@
-import { PlaywrightCrawler, RequestQueue, log } from 'crawlee'
+import { PlaywrightCrawler, RequestQueue } from 'crawlee'
 import { prisma } from '../db/prisma.js'
 import { broadcastLog, formatEventDate, getCoordinates, toUnix } from '../utils.js'
 import { clickLoadMore } from './browser.js'
 import { extractDetail, extractItems, getAction, normalizeActions } from './extract.js'
 import { classifyEventsForKids } from '../discovery/llm.js'
 import { config } from '../config.js'
+import { logger } from '../logger.js'
+
+const log = logger.child({ module: 'scanner' })
 
 const {
   maxConcurrency,
@@ -92,7 +95,7 @@ async function hydrateEvent (page, event, detailAction) {
     }
     return true
   } catch (error) {
-    log.warning(`Detail hydration failed for ${event.url}: ${error.message}`)
+    log.warn(`Detail hydration failed for ${event.url}: ${error.message}`)
     return false
   } finally {
     await detailPage.close().catch(() => {})
@@ -157,7 +160,7 @@ async function saveEvent (site, event, stats, seenUrls) {
     if (error.code === 'P2002') {
       seenUrls.add(event.url)
       stats.skipped += 1
-      log.warning(`⚠️ Already exists: ${event.url}`)
+      log.warn(`⚠️ Already exists: ${event.url}`)
     } else {
       log.error(`❌ Error saving event: ${error.message}`)
     }
@@ -218,7 +221,7 @@ export async function scanSites ({ siteId } = {}) {
       const seedUrlsAction = getAction(actions, 'seedUrls')
 
       if (!listItemsAction) {
-        log.warning(`⏭️ Skipping site without extractListItems: ${site.name}`)
+        log.warn(`⏭️ Skipping site without extractListItems: ${site.name}`)
         broadcastLog(
           `⏭️ Пропускаємо сайт без extractListItems: ${site.name}`
         )
@@ -330,7 +333,7 @@ export async function scanSites ({ siteId } = {}) {
                   }
                 }
               } catch (error) {
-                log.warning(
+                log.warn(
                   `Pagination failed on ${request.url}: ${error.message}`
                 )
               }
@@ -396,13 +399,13 @@ export async function scanSites ({ siteId } = {}) {
               )
             }
           } else {
-            log.warning(
+            log.warn(
               `⚠️ ${site.name}: класифікація не вдалася, залишено DRAFT`
             )
           }
         }
       } catch (error) {
-        log.warning(`⚠️ ${site.name}: помилка класифікації: ${error.message}`)
+        log.warn(`⚠️ ${site.name}: помилка класифікації: ${error.message}`)
       }
 
       log.info(`📦 ${site.name}: saved ${newEvents.length} events`)

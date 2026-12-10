@@ -7,9 +7,10 @@ import eventRoutes from './routes/events.js'
 import providerRoutes from './routes/providers.js'
 import { addLogClient, broadcastLog } from './utils.js'
 import { config } from './config.js'
+import { logger } from './logger.js'
 
 const { server: { port, host, corsOrigins }} = config
-const fastify = Fastify({ logger: true })
+const fastify = Fastify({ loggerInstance: logger })
 
 await fastify.register(fastifyCors, {
   origin: corsOrigins,
