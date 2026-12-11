@@ -163,28 +163,80 @@ const coordinatesCache = new Map()
 
 let lastGeocodeAt = 0
 
-function normalizeAddress (address) {
+// «Львів» як окреме слово: \b у JS не працює з кирилицею, тому lookahead —
+// інакше з «Львівська опера» лишається «ська опера».
+const CITY = '(?:Льв[іiї]в|Львов|Lviv)(?=[\\s.,:]|$)'
+const CITY_PREFIX = new RegExp(`^(?:м\\.?\\s*)?${CITY}[.,:]?\\s*`, 'i')
+const SETTLEMENT_PREFIX = /^(?:м|смт|с)\.\s*/i
+const NOISE_PART = /район|область|поверх|онлайн/i
+const STREET_TYPES = [
+  [/^(?:вулиця|вул)\.?\s+/i, 'вулиця '],
+  [/^(?:проспект|просп|пр-т|пр)\.?\s+/i, 'проспект '],
+  [/^(?:площа|пл)\.?\s+/i, 'площа '],
+  [/^(?:бульвар|бул)\.?\s+/i, 'бульвар '],
+  [/^(?:провулок|пров)\.?\s+/i, 'провулок '],
+  [/^майдан\s+/i, 'майдан ']
+]
+const HOUSE_NUMBER = /^\d+[а-яa-z]?(?:\s*[-–/]\s*\d+[а-яa-z]?)?$/i
+
+function expandStreetType (part) {
+  for (const [pattern, full] of STREET_TYPES) {
+    if (pattern.test(part)) {
+      // «вул. проспект Свободи» — тип вулиці вказано двічі.
+      return part.replace(pattern, full).replace(/^вулиця\s+(?=проспект|площа|бульвар|майдан)/i, '')
+    }
+  }
+  return null
+}
+
+// Адреса для геокодера: вулиця з номером (і населений пункт, якщо це не Львів).
+// Назви закладів, «Львів»/«Львов», райони, області й повтори прибираємо:
+// з ними Nominatim нічого не знаходить.
+export function normalizeAddress (address) {
+  // «м.Винники», «с. Підгірці»: населений пункт може стояти й перед вулицею.
+  const settlements = []
   const parts = address
     .split(/[|;]/)[0]
     .replace(/\([^)]*\)/g, '')
-    .replace(/(?:(?:м\.|смт\.?)?\s*Льв[іiї]в[:\s,]*)+/i, '')
-    .replace(/вул\./gi, 'вулиця')
-    .replace(/(?:просп|пр)\./gi, 'проспект')
-    .replace(/пл\./gi, 'площа')
-    .replace(/смт\.?/gi, '')
-    .replace(/(^|,\s*)м\.\s*/gi, '$1')
-    .replace(/,\s*\d+\s*поверх\S*/gi, '')
+    .replace(/показати на мапі/gi, '')
     .split(',')
-    .map((part) => part.trim())
-    .filter(Boolean)
+    .map((part) => {
+      const text = part.trim().replace(CITY_PREFIX, '')
+      if (!SETTLEMENT_PREFIX.test(text)) return text
+      const name = text.replace(SETTLEMENT_PREFIX, '').trim()
+      if (name && !/\d/.test(name) && !expandStreetType(name)) settlements.push(name)
+      return name
+    })
+    // «С. Бандери», «Т. Г. Шевченка»: ініціали заважають пошуку.
+    .map((part) => part.replace(/(^|\s)[А-ЯІЇЄҐA-Z]\.\s*(?=[А-ЯІЇЄҐA-Z])/gu, '$1').trim())
+    .filter((part) => part && !NOISE_PART.test(part))
 
-  // Listings often repeat the whole address twice.
-  return parts
-    .filter(
-      (part, i) =>
-        parts.findIndex((p) => p.toLowerCase() === part.toLowerCase()) === i
-    )
-    .join(', ')
+  // Сайти часто повторюють адресу двічі.
+  const unique = parts.filter(
+    (part, i) => parts.findIndex((p) => p.toLowerCase() === part.toLowerCase()) === i
+  )
+
+  if (!unique.length) return ''
+
+  // Без міста Nominatim знаходить однойменну вулицю в сусідньому селі.
+  const withCity = (place) => [...new Set(place)].concat(settlements.length ? [] : ['Львів']).join(', ')
+
+  const streetAt = unique.findIndex((part) => expandStreetType(part))
+  if (streetAt === -1) {
+    const withNumber = unique.filter((part) => /\d/.test(part))
+    return withCity(withNumber.length ? withNumber : unique)
+  }
+
+  let street = expandStreetType(unique[streetAt])
+  const rest = unique.slice(streetAt + 1)
+  if (!/\d/.test(street) && HOUSE_NUMBER.test(rest[0] || '')) {
+    street += `, ${rest.shift()}`
+  }
+  // Після вулиці лишаємо лише населений пункт («Винники»), без квартир і корпусів.
+  for (const part of rest) {
+    if (!/\d/.test(part) && !expandStreetType(part)) settlements.push(part)
+  }
+  return withCity([street, ...settlements])
 }
 
 async function geocodeNominatim (query) {
@@ -234,13 +286,12 @@ export async function getCoordinates (address) {
   // match. Nominatim is bounded to Lviv, otherwise a bare street name can
   // resolve to another city. Odd strings (malls, venues) fall through to
   // Google when a key is configured.
-  const primary = normalizeAddress(address) || address
+  // Нічого, крім міста («Львів, Львів», «Київ Онлайн»): точки на карті немає.
+  const primary = normalizeAddress(address)
+  if (!primary) return null
   const attempts = [
     [geocodeNominatim, primary],
-    [
-      geocodeGoogle,
-      /Льв[іiї]в/i.test(primary) ? primary : `${primary}, Львів`
-    ]
+    [geocodeGoogle, primary]
   ]
 
   for (const [geocode, query] of attempts) {

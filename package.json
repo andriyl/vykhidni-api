@@ -8,7 +8,9 @@
     "start": "node src/server.js",
     "lint": "eslint src",
     "lint:fix": "npm run lint -- --fix",
-    "prisma:migrate": "prisma migrate dev"
+    "prisma:migrate": "prisma migrate dev",
+    "test": "node --test",
+    "backfill:coords": "node scripts/backfill-coordinates.js"
   },
   "keywords": [],
   "author": "",
