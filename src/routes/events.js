@@ -107,7 +107,8 @@ export default async function eventRoutes (fastify) {
     const body = request.body || {}
     const editableFields = [
       'title', 'date', 'time', 'location', 'description', 'image', 'url',
-      'status', 'siteConfigId', 'category'
+      'status', 'siteConfigId', 'category',
+      'summary', 'venue', 'ageFrom', 'price', 'duration', 'tags'
     ]
 
     const dataToUpdate = {}
@@ -117,11 +118,25 @@ export default async function eventRoutes (fastify) {
 
     for (const field of [
       'title', 'date', 'time', 'location', 'description', 'image', 'url',
-      'status', 'category'
+      'status', 'category', 'summary', 'venue', 'price'
     ]) {
       const value = dataToUpdate[field]
       if (value !== undefined && value !== null && typeof value !== 'string') {
         return reply.code(400).send({ error: `${field} має бути рядком` })
+      }
+    }
+
+    for (const field of ['ageFrom', 'duration']) {
+      const value = dataToUpdate[field]
+      if (value !== undefined && value !== null && !(Number.isInteger(value) && value >= 0)) {
+        return reply.code(400).send({ error: `${field} має бути цілим невідʼємним числом` })
+      }
+    }
+
+    if (dataToUpdate.tags !== undefined) {
+      if (dataToUpdate.tags === null) dataToUpdate.tags = []
+      if (!Array.isArray(dataToUpdate.tags) || !dataToUpdate.tags.every((t) => typeof t === 'string')) {
+        return reply.code(400).send({ error: 'tags має бути масивом рядків' })
       }
     }
 

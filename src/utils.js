@@ -121,6 +121,22 @@ export function formatEventDate (unixTime) {
 }
 
 export const MAX_DESCRIPTION = 500
+const MAX_PRICE = 80
+
+// Ціна з загального селектора [class*="price"] буває підписом («Ціна»,
+// «Купити квиток») або цілим блоком тексту: такі значення не зберігаємо.
+// JSON-LD часто дає голе число ("450", "450.00") — доповнюємо до "450 грн".
+export function normalizePrice (raw) {
+  if (typeof raw !== 'string') return null
+  const price = raw.replace(/\s+/g, ' ').trim()
+  if (!price || price.length > MAX_PRICE || !/\d/.test(price)) return null
+
+  const amount = '\\d+(?:[.,]\\d+)?'
+  const bare = new RegExp(`^${amount}(?:\\s*[-–—]\\s*${amount})?$`)
+  if (!bare.test(price)) return price
+
+  return `${price.replace(/[.,]0+\b/g, '').replace(/\s*[-–—]\s*/, '–')} грн`
+}
 
 export function validateEvent (raw = {}) {
   const title = typeof raw?.title === 'string' ? raw.title.trim() : ''
