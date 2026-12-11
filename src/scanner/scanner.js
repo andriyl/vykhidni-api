@@ -1,6 +1,6 @@
 import { PlaywrightCrawler, RequestQueue } from 'crawlee'
 import { prisma } from '../db/prisma.js'
-import { broadcastLog, formatEventDate, getCoordinates, toUnix } from '../utils.js'
+import { broadcastLog, formatEventDate, getCoordinates, normalizePrice, toUnix } from '../utils.js'
 import { clickLoadMore } from './browser.js'
 import { extractDetail, extractItems, getAction, normalizeActions } from './extract.js'
 import { classifyEventsForKids } from '../discovery/llm.js'
@@ -146,7 +146,7 @@ async function saveEvent (site, event, stats, seenUrls) {
         location: event.location || null,
         description: event.description || null,
         image: event.image || null,
-        price: event.price || null,
+        price: normalizePrice(event.price),
         url: event.url,
         siteConfigId: site.id,
         unixTime,
