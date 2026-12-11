@@ -146,6 +146,7 @@ async function saveEvent (site, event, stats, seenUrls) {
         location: event.location || null,
         description: event.description || null,
         image: event.image || null,
+        price: event.price || null,
         url: event.url,
         siteConfigId: site.id,
         unixTime,

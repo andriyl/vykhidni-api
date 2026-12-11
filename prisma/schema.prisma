@@ -41,4 +41,10 @@ model Event {
   category     String?
   isForKids    Boolean?
   aiProcessed  Boolean    @default(false)
+  summary      String? // короткий опис для картки
+  venue        String? // назва закладу окремо від адреси в location
+  ageFrom      Int? // мінімальний вік, років
+  price        String? // як на джерелі: "450 грн", "100–500 грн"
+  duration     Int? // тривалість, хвилин
+  tags         String[]   @default([])
 }
