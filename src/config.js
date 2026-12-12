@@ -77,7 +77,9 @@ export const config = {
     freeLimits: { rpm: 10, tpm: 250000, rpd: 500 },
     maxAttempts: 3, // спроб на один запит дискавері
     retryDelayMs: 1000, // × номер спроби
-    rateLimitDelayMs: 13000 // пауза після 429
+    rateLimitDelayMs: 13000, // пауза після 429
+    enrichBatchSize: 20, // подій в одному запиті AI-збагачення після скану
+    enrichDescriptionChars: 1500 // скільки опису події віддаємо моделі
   },
   googleMaps: {
     apiKey: env.GOOGLE_MAPS_API_KEY,
