@@ -208,16 +208,35 @@ ${html}
   return { data, usage: result.usage }
 }
 
+const MAX_AGE = 18
+const MAX_TAGS = 5
+const MAX_TAG = 30
+
+function normalizeAge (value) {
+  const n = typeof value === 'string' && /^\s*\d+\s*$/.test(value) ? Number(value) : value
+  return Number.isInteger(n) && n >= 0 && n <= MAX_AGE ? n : null
+}
+
+function normalizeTags (value) {
+  if (!Array.isArray(value)) return []
+  const tags = value
+    .map((tag) => typeof tag === 'string' ? tag.replace(/\s+/g, ' ').trim().toLowerCase() : '')
+    .filter((tag) => tag && tag.length <= MAX_TAG)
+  return [...new Set(tags)].slice(0, MAX_TAGS)
+}
+
 /**
  * Привести відповідь моделі для однієї події до полів Event.
- * Неправильні типи й невідомі категорії стають null.
+ * Неправильні типи й невідомі категорії стають null або [].
  */
 export function normalizeEnrichment (raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const slug = typeof raw.category === 'string' ? raw.category.trim().toLowerCase() : null
   return {
     isForKids: typeof raw.isForKids === 'boolean' ? raw.isForKids : null,
-    category: CATEGORY_SLUGS.has(slug) ? slug : null
+    category: CATEGORY_SLUGS.has(slug) ? slug : null,
+    ageFrom: normalizeAge(raw.ageFrom),
+    tags: normalizeTags(raw.tags)
   }
 }
 
@@ -238,7 +257,7 @@ export function parseEnrichmentResponse (parsed, count) {
 }
 
 /**
- * Збагатити батч подій одним запитом: для дітей чи ні і категорія.
+ * Збагатити батч подій одним запитом: для дітей чи ні, категорія, вік і теги.
  * Повертає масив тієї ж довжини (null для подій без відповіді) або null при помилці запиту.
  */
 export async function enrichEvents (events = []) {
@@ -254,6 +273,8 @@ export async function enrichEvents (events = []) {
   const prompt = `Ти редактор афіші дитячих подій Львова. Для кожної події нижче визнач поля:
 - "isForKids": true, якщо подія для дітей або сімей з дітьми; false — для дорослих, загальна чи 18+.
 - "category": один слаг зі списку нижче, що найкраще підходить; якщо жоден не підходить — null.
+- "ageFrom": мінімальний вік у роках (ціле число 0–18), лише якщо він вказаний в описі (наприклад «3+», «від 6 років»); інакше null.
+- "tags": до 5 коротких тегів українською в нижньому регістрі (жанр, формат, тема), наприклад ["лялькова вистава", "казка"].
 
 Категорії (слаг — назва):
 ${categories}
@@ -262,7 +283,7 @@ ${categories}
 ${JSON.stringify(items)}
 
 Поверни ТІЛЬКИ валідний JSON, по одному обʼєкту на кожну подію з тим самим "i":
-{"results":[{"i":0,"isForKids":true,"category":"teatry"}]}`
+{"results":[{"i":0,"isForKids":true,"category":"teatry","ageFrom":3,"tags":["лялькова вистава","казка"]}]}`
 
   try {
     const result = await callModel(prompt)
