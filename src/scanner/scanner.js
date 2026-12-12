@@ -3,7 +3,7 @@ import { prisma } from '../db/prisma.js'
 import { broadcastLog, formatEventDate, getCoordinates, normalizePrice, toUnix } from '../utils.js'
 import { clickLoadMore } from './browser.js'
 import { extractDetail, extractItems, getAction, normalizeActions } from './extract.js'
-import { classifyEventsForKids } from '../discovery/llm.js'
+import { enrichEvents } from '../discovery/llm.js'
 import { config } from '../config.js'
 import { logger } from '../logger.js'
 
@@ -370,42 +370,49 @@ export async function scanSites ({ siteId } = {}) {
         await requestQueue.drop().catch(() => {})
       }
 
-      // Класифікація: чи події для дітей (один запит на весь батч)
+      // AI-збагачення: для дітей чи ні і категорія
       try {
-        const toClassify = await prisma.event.findMany({
+        const toEnrich = await prisma.event.findMany({
           where: { siteConfigId: site.id, status: 'DRAFT', aiProcessed: false },
-          select: { url: true, title: true, date: true, location: true, description: true }
+          select: { id: true, title: true, date: true, location: true, description: true }
         })
-        if (toClassify.length) {
-          const results = await classifyEventsForKids(toClassify)
-          if (Array.isArray(results) && results.length === toClassify.length) {
-            let rejected = 0
-            for (let i = 0; i < toClassify.length; i += 1) {
-              const isKid = results[i]
-              await prisma.event.updateMany({
-                where: { url: toClassify[i].url },
-                data: {
-                  isForKids: isKid,
-                  aiProcessed: true,
-                  ...(isKid ? {} : { status: 'REJECTED' })
-                }
-              })
-              if (!isKid) rejected += 1
+        let rejected = 0
+        let failed = 0
+        const { enrichBatchSize } = config.gemini
+        for (let start = 0; start < toEnrich.length; start += enrichBatchSize) {
+          const batch = toEnrich.slice(start, start + enrichBatchSize)
+          const results = await enrichEvents(batch)
+          for (let i = 0; i < batch.length; i += 1) {
+            const ai = results?.[i]
+            // Без isForKids подію не позначаємо обробленою: наступний скан спробує ще раз
+            if (!ai || ai.isForKids === null) {
+              failed += 1
+              continue
             }
-            if (rejected) {
-              log.info(`🚫 ${site.name}: відхилено ${rejected} не-дитячих подій`)
-              broadcastLog(
-                `🚫 ${site.name}: відхилено ${rejected} не-дитячих подій`
-              )
-            }
-          } else {
-            log.warn(
-              `⚠️ ${site.name}: класифікація не вдалася, залишено DRAFT`
-            )
+            await prisma.event.update({
+              where: { id: batch[i].id },
+              data: {
+                isForKids: ai.isForKids,
+                category: ai.category,
+                aiProcessed: true,
+                ...(ai.isForKids ? {} : { status: 'REJECTED' })
+              }
+            })
+            if (!ai.isForKids) rejected += 1
           }
         }
+        if (rejected) {
+          log.info(`🚫 ${site.name}: відхилено ${rejected} не-дитячих подій`)
+          broadcastLog(
+            `🚫 ${site.name}: відхилено ${rejected} не-дитячих подій`
+          )
+        }
+        if (failed) {
+          log.warn(`⚠️ ${site.name}: AI не обробив ${failed} подій, залишено DRAFT`)
+          broadcastLog(`⚠️ ${site.name}: AI не обробив ${failed} подій, залишено DRAFT`)
+        }
       } catch (error) {
-        log.warn(`⚠️ ${site.name}: помилка класифікації: ${error.message}`)
+        log.warn(`⚠️ ${site.name}: помилка AI-збагачення: ${error.message}`)
       }
 
       log.info(`📦 ${site.name}: saved ${newEvents.length} events`)

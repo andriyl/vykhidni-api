@@ -1,6 +1,7 @@
 import { callLLM } from '../providers.js'
 import { config } from '../config.js'
 import { logger } from '../logger.js'
+import { CATEGORIES, CATEGORY_SLUGS } from '../categories.js'
 
 const log = logger.child({ module: 'llm' })
 const MAX_HTML = 1800
@@ -208,34 +209,67 @@ ${html}
 }
 
 /**
- * Класифікувати події: чи призначені вони для дітей. Один запит на весь батч.
- * Повертає масив boolean тієї ж довжини або null при помилці.
+ * Привести відповідь моделі для однієї події до полів Event.
+ * Неправильні типи й невідомі категорії стають null.
  */
-export async function classifyEventsForKids (events = []) {
+export function normalizeEnrichment (raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const slug = typeof raw.category === 'string' ? raw.category.trim().toLowerCase() : null
+  return {
+    isForKids: typeof raw.isForKids === 'boolean' ? raw.isForKids : null,
+    category: CATEGORY_SLUGS.has(slug) ? slug : null
+  }
+}
+
+/**
+ * Розкласти {"results":[{"i":0,...}]} по подіях батчу.
+ * Повертає масив довжини count; null на місці події, для якої відповіді немає.
+ */
+export function parseEnrichmentResponse (parsed, count) {
+  const out = new Array(count).fill(null)
+  const results = parsed?.results
+  if (!Array.isArray(results)) return out
+  results.forEach((raw, position) => {
+    const i = Number.isInteger(raw?.i) ? raw.i : position
+    if (i < 0 || i >= count || out[i]) return
+    out[i] = normalizeEnrichment(raw)
+  })
+  return out
+}
+
+/**
+ * Збагатити батч подій одним запитом: для дітей чи ні і категорія.
+ * Повертає масив тієї ж довжини (null для подій без відповіді) або null при помилці запиту.
+ */
+export async function enrichEvents (events = []) {
   if (!Array.isArray(events) || !events.length) return []
   const items = events.map((e, i) => ({
     i,
     title: String(e?.title || '').slice(0, 200),
     date: String(e?.date || '').slice(0, 40),
-    location: String(e?.location || '').slice(0, 120),
-    description: String(e?.description || '').slice(0, 300)
+    location: String(e?.location || '').slice(0, 200),
+    description: String(e?.description || '').slice(0, config.gemini.enrichDescriptionChars)
   }))
-  const prompt = `Ти класифікуєш події: чи призначені вони для дітей (або для сімей з дітьми).
-Для кожної події поверни true, якщо подія для дітей, false — якщо для дорослих/загальна/18+.
+  const categories = CATEGORIES.map((c) => `${c.slug} — ${c.label}`).join('\n')
+  const prompt = `Ти редактор афіші дитячих подій Львова. Для кожної події нижче визнач поля:
+- "isForKids": true, якщо подія для дітей або сімей з дітьми; false — для дорослих, загальна чи 18+.
+- "category": один слаг зі списку нижче, що найкраще підходить; якщо жоден не підходить — null.
+
+Категорії (слаг — назва):
+${categories}
+
 Події:
 ${JSON.stringify(items)}
-Поверни ТІЛЬКИ валідний JSON:
-{"results":[true,false,...]} — масив boolean у тому ж порядку, що й події.`
+
+Поверни ТІЛЬКИ валідний JSON, по одному обʼєкту на кожну подію з тим самим "i":
+{"results":[{"i":0,"isForKids":true,"category":"teatry"}]}`
 
   try {
-    const result = await callLLM(prompt)
-    if (!result.text) return null
-    const parsed = extractJson(result.text)
-    const results = parsed?.results
-    if (!Array.isArray(results) || results.length !== events.length) return null
-    return results.map((v) => Boolean(v))
+    const result = await callModel(prompt)
+    if (!result.data) return null
+    return parseEnrichmentResponse(result.data, events.length)
   } catch (error) {
-    log.warn({ err: error }, 'LLM classify failed')
+    log.warn({ err: error }, 'LLM enrich failed')
     return null
   }
 }
