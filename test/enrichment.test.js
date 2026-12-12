@@ -16,22 +16,25 @@ test('20 категорій з унікальними слагами', () => {
 
 test('правильна відповідь проходить як є', () => {
   assert.deepEqual(
-    normalizeEnrichment({ i: 0, isForKids: true, category: 'teatry' }),
-    { isForKids: true, category: 'teatry' }
+    normalizeEnrichment({ i: 0, isForKids: true, category: 'teatry', ageFrom: 3, tags: ['лялькова вистава', 'казка'] }),
+    { isForKids: true, category: 'teatry', ageFrom: 3, tags: ['лялькова вистава', 'казка'] }
   )
 })
 
-test('невідома категорія й неправильні типи стають null', () => {
+test('невідома категорія й неправильні типи стають null або []', () => {
   assert.deepEqual(
-    normalizeEnrichment({ isForKids: 'yes', category: 'koncerty' }),
-    { isForKids: null, category: null }
+    normalizeEnrichment({ isForKids: 'yes', category: 'koncerty', ageFrom: '3+', tags: 'казка' }),
+    { isForKids: null, category: null, ageFrom: null, tags: [] }
   )
   assert.equal(normalizeEnrichment({ category: 7 }).category, null)
   assert.equal(normalizeEnrichment({ category: ['teatry'] }).category, null)
 })
 
 test('порожні й відсутні поля', () => {
-  assert.deepEqual(normalizeEnrichment({ isForKids: false }), { isForKids: false, category: null })
+  assert.deepEqual(
+    normalizeEnrichment({ isForKids: false }),
+    { isForKids: false, category: null, ageFrom: null, tags: [] }
+  )
   assert.equal(normalizeEnrichment(null), null)
   assert.equal(normalizeEnrichment('true'), null)
   assert.equal(normalizeEnrichment([true]), null)
@@ -39,6 +42,26 @@ test('порожні й відсутні поля', () => {
 
 test('категорія без зайвих пробілів і регістру', () => {
   assert.equal(normalizeEnrichment({ category: ' Tsyrk ' }).category, 'tsyrk')
+})
+
+test('вік: ціле 0–18, число рядком приймаємо', () => {
+  const age = (ageFrom) => normalizeEnrichment({ ageFrom }).ageFrom
+  assert.equal(age(0), 0)
+  assert.equal(age(18), 18)
+  assert.equal(age('6'), 6)
+  assert.equal(age(3.5), null)
+  assert.equal(age(-1), null)
+  assert.equal(age(19), null)
+  assert.equal(age(null), null)
+  assert.equal(age(true), null)
+})
+
+test('теги: лише рядки, нижній регістр, без повторів, до 5', () => {
+  assert.deepEqual(
+    normalizeEnrichment({ tags: ['Казка', ' казка ', '', 7, null, 'а', 'б', 'в', 'г', 'ґ'] }).tags,
+    ['казка', 'а', 'б', 'в', 'г']
+  )
+  assert.deepEqual(normalizeEnrichment({ tags: ['x'.repeat(31)] }).tags, [])
 })
 
 test('відповідь розкладається по i, а не за порядком', () => {
