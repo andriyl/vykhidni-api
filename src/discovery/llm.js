@@ -56,6 +56,12 @@ export function pruneHtml (html, max = MAX_HTML) {
 export function extractJson (text) {
   if (!text) return null
   const cleaned = String(text).replace(/```json|```/gi, '').trim()
+  // Gemini у JSON-режимі інколи віддає масив замість обʼєкта з формату
+  if (cleaned.startsWith('[')) {
+    try {
+      return JSON.parse(cleaned)
+    } catch {}
+  }
   const start = cleaned.indexOf('{')
   const end = cleaned.lastIndexOf('}')
   if (start === -1 || end === -1 || end <= start) return null
@@ -241,12 +247,12 @@ export function normalizeEnrichment (raw) {
 }
 
 /**
- * Розкласти {"results":[{"i":0,...}]} по подіях батчу.
+ * Розкласти {"results":[{"i":0,...}]} або просто [{"i":0,...}] по подіях батчу.
  * Повертає масив довжини count; null на місці події, для якої відповіді немає.
  */
 export function parseEnrichmentResponse (parsed, count) {
   const out = new Array(count).fill(null)
-  const results = parsed?.results
+  const results = Array.isArray(parsed) ? parsed : parsed?.results
   if (!Array.isArray(results)) return out
   results.forEach((raw, position) => {
     const i = Number.isInteger(raw?.i) ? raw.i : position

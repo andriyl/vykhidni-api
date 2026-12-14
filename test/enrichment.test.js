@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 process.env.DATABASE_URL ??= 'postgresql://test@localhost:5432/test'
 process.env.GEMINI_API_KEY ??= 'test'
 process.env.LOG_LEVEL ??= 'silent'
-const { normalizeEnrichment, parseEnrichmentResponse } = await import('../src/discovery/llm.js')
+const { extractJson, normalizeEnrichment, parseEnrichmentResponse } = await import('../src/discovery/llm.js')
 const { CATEGORIES, CATEGORY_SLUGS } = await import('../src/categories.js')
 
 test('20 категорій з унікальними слагами', () => {
@@ -94,4 +94,25 @@ test('зламана відповідь дає масив null потрібно�
   assert.deepEqual(parseEnrichmentResponse(null, 2), [null, null])
   assert.deepEqual(parseEnrichmentResponse({ results: 'true' }, 1), [null])
   assert.deepEqual(parseEnrichmentResponse([true, false], 2), [null, null])
+})
+
+// Реальна відповідь gemini-3.5-flash-lite (грудень 2026): масив замість {"results":[...]}
+const ARRAY_REPLY = `[
+  {"i": 0, "isForKids": true, "category": "teatry", "ageFrom": null, "tags": ["лялькова вистава", "казка", "вистава"]},
+  {"i": 1, "isForKids": true, "category": "teatry", "ageFrom": 6, "tags": ["мюзикл", "казка", "вистава"]}
+]`
+
+test('відповідь-масив без обгортки results розбирається', () => {
+  const out = parseEnrichmentResponse(extractJson(ARRAY_REPLY), 2)
+  assert.deepEqual(out[0], { isForKids: true, category: 'teatry', ageFrom: null, tags: ['лялькова вистава', 'казка', 'вистава'] })
+  assert.equal(out[1].ageFrom, 6)
+})
+
+test('extractJson: обʼєкт, масив, обгортка ```json і сміття', () => {
+  assert.deepEqual(extractJson('{"results":[]}'), { results: [] })
+  assert.deepEqual(extractJson('```json\n[{"i":0}]\n```'), [{ i: 0 }])
+  assert.deepEqual(extractJson('Ось відповідь: {"ok":true}'), { ok: true })
+  // обрізаний масив не розбирається як масив, тож подіям нічого не дістається
+  assert.deepEqual(parseEnrichmentResponse(extractJson('[{"i":0,"isForKids":true},'), 1), [null])
+  assert.equal(extractJson('не JSON'), null)
 })
