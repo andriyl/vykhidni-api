@@ -281,10 +281,19 @@ export async function extractItems (
         )
       }
 
+      // itemprop="name" усередині location/organizer/performer — назва закладу
+      // чи виконавця, а не події: для title її не беремо, навіть якщо вона довша.
+      const NESTED_ENTITY = '[itemprop~="location"], [itemprop~="organizer"], [itemprop~="performer"]'
+      const ownTitle = (root, node) => {
+        const owner = node.parentElement?.closest(NESTED_ENTITY)
+        return !owner || owner === root || !root.contains(owner)
+      }
+
       const pick = (root, chain, field) => {
         for (const selector of chainOf(chain)) {
           if (!selector) continue
           const nodes = [...queryAll(root, selector)]
+            .filter((node) => field !== 'title' || ownTitle(root, node))
           const values = nodes
             .map((node) => readValue(node, field))
             .filter((value) => value && value.length > 1)
