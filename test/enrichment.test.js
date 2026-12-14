@@ -16,15 +16,28 @@ test('20 категорій з унікальними слагами', () => {
 
 test('правильна відповідь проходить як є', () => {
   assert.deepEqual(
-    normalizeEnrichment({ i: 0, isForKids: true, category: 'teatry', ageFrom: 3, tags: ['лялькова вистава', 'казка'] }),
-    { isForKids: true, category: 'teatry', ageFrom: 3, tags: ['лялькова вистава', 'казка'] }
+    normalizeEnrichment({
+      i: 0,
+      isForKids: true,
+      category: 'teatry',
+      ageFrom: 3,
+      tags: ['лялькова вистава', 'казка'],
+      summary: 'Лялькова казка про Котигорошка.'
+    }),
+    {
+      isForKids: true,
+      category: 'teatry',
+      ageFrom: 3,
+      tags: ['лялькова вистава', 'казка'],
+      summary: 'Лялькова казка про Котигорошка.'
+    }
   )
 })
 
 test('невідома категорія й неправильні типи стають null або []', () => {
   assert.deepEqual(
-    normalizeEnrichment({ isForKids: 'yes', category: 'koncerty', ageFrom: '3+', tags: 'казка' }),
-    { isForKids: null, category: null, ageFrom: null, tags: [] }
+    normalizeEnrichment({ isForKids: 'yes', category: 'koncerty', ageFrom: '3+', tags: 'казка', summary: 42 }),
+    { isForKids: null, category: null, ageFrom: null, tags: [], summary: null }
   )
   assert.equal(normalizeEnrichment({ category: 7 }).category, null)
   assert.equal(normalizeEnrichment({ category: ['teatry'] }).category, null)
@@ -33,7 +46,7 @@ test('невідома категорія й неправильні типи с�
 test('порожні й відсутні поля', () => {
   assert.deepEqual(
     normalizeEnrichment({ isForKids: false }),
-    { isForKids: false, category: null, ageFrom: null, tags: [] }
+    { isForKids: false, category: null, ageFrom: null, tags: [], summary: null }
   )
   assert.equal(normalizeEnrichment(null), null)
   assert.equal(normalizeEnrichment('true'), null)
@@ -62,6 +75,16 @@ test('теги: лише рядки, нижній регістр, без пов�
     ['казка', 'а', 'б', 'в', 'г']
   )
   assert.deepEqual(normalizeEnrichment({ tags: ['x'.repeat(31)] }).tags, [])
+})
+
+test('summary: пробіли стискаються, порожній і задовгий відкидаються', () => {
+  const summary = (value) => normalizeEnrichment({ summary: value }).summary
+  assert.equal(summary('  Казка про\n  Котигорошка. '), 'Казка про Котигорошка.')
+  assert.equal(summary('   '), null)
+  assert.equal(summary(null), null)
+  assert.equal(summary(['текст']), null)
+  assert.equal(summary('я'.repeat(200)), 'я'.repeat(200))
+  assert.equal(summary('я'.repeat(201)), null)
 })
 
 test('відповідь розкладається по i, а не за порядком', () => {
@@ -104,7 +127,13 @@ const ARRAY_REPLY = `[
 
 test('відповідь-масив без обгортки results розбирається', () => {
   const out = parseEnrichmentResponse(extractJson(ARRAY_REPLY), 2)
-  assert.deepEqual(out[0], { isForKids: true, category: 'teatry', ageFrom: null, tags: ['лялькова вистава', 'казка', 'вистава'] })
+  assert.deepEqual(out[0], {
+    isForKids: true,
+    category: 'teatry',
+    ageFrom: null,
+    tags: ['лялькова вистава', 'казка', 'вистава'],
+    summary: null
+  })
   assert.equal(out[1].ageFrom, 6)
 })
 

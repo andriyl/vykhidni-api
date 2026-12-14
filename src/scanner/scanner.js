@@ -370,7 +370,7 @@ export async function scanSites ({ siteId } = {}) {
         await requestQueue.drop().catch(() => {})
       }
 
-      // AI-збагачення: для дітей чи ні, категорія, вік і теги
+      // AI-збагачення: для дітей чи ні, категорія, вік, теги й короткий опис
       try {
         const toEnrich = await prisma.event.findMany({
           where: { siteConfigId: site.id, status: 'DRAFT', aiProcessed: false },
@@ -396,6 +396,7 @@ export async function scanSites ({ siteId } = {}) {
                 category: ai.category,
                 ageFrom: ai.ageFrom,
                 tags: ai.tags,
+                summary: ai.summary,
                 aiProcessed: true,
                 ...(ai.isForKids ? {} : { status: 'REJECTED' })
               }
