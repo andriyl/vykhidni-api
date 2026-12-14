@@ -67,6 +67,38 @@ const [long] = await extractItems(page, {
 })
 assert.equal(long.description, 'Основний текст події.')
 
+// kontramarka: у картці два itemprop="name" — назва вистави й (довша) назва
+// театру в itemprop="location". Назвою події має стати вистава.
+await page.setContent(`<!doctype html><html><body>
+<div class="cat_item" itemscope itemtype="http://schema.org/Event">
+  <a itemprop="url" class="block-info__title" href="/uk/stuk-gruk.html"><span itemprop="name"> Стук-грюк </span></a>
+  <div itemprop="location" itemscope itemtype="http://schema.org/Place">
+    <meta itemprop="name" content="Львівський академічний театр ляльок"/>
+    <span class="block-info__loca">Львівський академічний театр ляльок, пл. Данила Галицького, 1</span>
+  </div>
+</div>
+</body></html>`)
+const [card] = await extractItems(page, {
+  item: '.cat_item',
+  link: ['.block-info__title'],
+  fields: { title: ["[itemprop='name']", '.block-info__title'] }
+}, { validate: false })
+assert.equal(card.title, 'Стук-грюк')
+
+// Без своєї назви в картці назва закладу теж не стає назвою події.
+await page.setContent(`<!doctype html><html><body>
+<div class="cat_item">
+  <a class="block-info__title" href="/uk/x.html">Посилання</a>
+  <div itemprop="location"><meta itemprop="name" content="Львівська національна опера"/></div>
+</div>
+</body></html>`)
+const [onlyVenue] = await extractItems(page, {
+  item: '.cat_item',
+  link: ['.block-info__title'],
+  fields: { title: ["[itemprop='name']", '.block-info__title'] }
+}, { validate: false })
+assert.equal(onlyVenue.title, 'Посилання')
+
 await browser.close()
 
 // A related-event block on the page must not be mistaken for the page's event.
