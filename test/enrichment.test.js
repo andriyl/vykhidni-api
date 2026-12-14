@@ -22,22 +22,24 @@ test('правильна відповідь проходить як є', () => {
       category: 'teatry',
       ageFrom: 3,
       tags: ['лялькова вистава', 'казка'],
-      summary: 'Лялькова казка про Котигорошка.'
+      summary: 'Лялькова казка про Котигорошка.',
+      venue: 'Львівський академічний театр ляльок'
     }),
     {
       isForKids: true,
       category: 'teatry',
       ageFrom: 3,
       tags: ['лялькова вистава', 'казка'],
-      summary: 'Лялькова казка про Котигорошка.'
+      summary: 'Лялькова казка про Котигорошка.',
+      venue: 'Львівський академічний театр ляльок'
     }
   )
 })
 
 test('невідома категорія й неправильні типи стають null або []', () => {
   assert.deepEqual(
-    normalizeEnrichment({ isForKids: 'yes', category: 'koncerty', ageFrom: '3+', tags: 'казка', summary: 42 }),
-    { isForKids: null, category: null, ageFrom: null, tags: [], summary: null }
+    normalizeEnrichment({ isForKids: 'yes', category: 'koncerty', ageFrom: '3+', tags: 'казка', summary: 42, venue: ['театр'] }),
+    { isForKids: null, category: null, ageFrom: null, tags: [], summary: null, venue: null }
   )
   assert.equal(normalizeEnrichment({ category: 7 }).category, null)
   assert.equal(normalizeEnrichment({ category: ['teatry'] }).category, null)
@@ -46,7 +48,7 @@ test('невідома категорія й неправильні типи с�
 test('порожні й відсутні поля', () => {
   assert.deepEqual(
     normalizeEnrichment({ isForKids: false }),
-    { isForKids: false, category: null, ageFrom: null, tags: [], summary: null }
+    { isForKids: false, category: null, ageFrom: null, tags: [], summary: null, venue: null }
   )
   assert.equal(normalizeEnrichment(null), null)
   assert.equal(normalizeEnrichment('true'), null)
@@ -85,6 +87,15 @@ test('summary: пробіли стискаються, порожній і зад
   assert.equal(summary(['текст']), null)
   assert.equal(summary('я'.repeat(200)), 'я'.repeat(200))
   assert.equal(summary('я'.repeat(201)), null)
+})
+
+test('venue: пробіли стискаються, порожній і задовгий відкидаються', () => {
+  const venue = (value) => normalizeEnrichment({ venue: value }).venue
+  assert.equal(venue(' Арена  «Малевич» '), 'Арена «Малевич»')
+  assert.equal(venue(''), null)
+  assert.equal(venue(7), null)
+  assert.equal(venue('я'.repeat(120)), 'я'.repeat(120))
+  assert.equal(venue('я'.repeat(121)), null)
 })
 
 test('відповідь розкладається по i, а не за порядком', () => {
@@ -132,7 +143,8 @@ test('відповідь-масив без обгортки results розбир
     category: 'teatry',
     ageFrom: null,
     tags: ['лялькова вистава', 'казка', 'вистава'],
-    summary: null
+    summary: null,
+    venue: null
   })
   assert.equal(out[1].ageFrom, 6)
 })

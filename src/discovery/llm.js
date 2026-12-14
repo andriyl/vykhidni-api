@@ -218,12 +218,13 @@ const MAX_AGE = 18
 const MAX_TAGS = 5
 const MAX_TAG = 30
 const MAX_SUMMARY = 200
+const MAX_VENUE = 120
 
-function normalizeSummary (value) {
+function normalizeText (value, max) {
   if (typeof value !== 'string') return null
   const clean = value.replace(/\s+/g, ' ').trim()
   // Задовгий текст не обрізаємо посеред речення, а відкидаємо
-  return clean && clean.length <= MAX_SUMMARY ? clean : null
+  return clean && clean.length <= max ? clean : null
 }
 
 function normalizeAge (value) {
@@ -251,7 +252,8 @@ export function normalizeEnrichment (raw) {
     category: CATEGORY_SLUGS.has(slug) ? slug : null,
     ageFrom: normalizeAge(raw.ageFrom),
     tags: normalizeTags(raw.tags),
-    summary: normalizeSummary(raw.summary)
+    summary: normalizeText(raw.summary, MAX_SUMMARY),
+    venue: normalizeText(raw.venue, MAX_VENUE)
   }
 }
 
@@ -272,7 +274,7 @@ export function parseEnrichmentResponse (parsed, count) {
 }
 
 /**
- * Збагатити батч подій одним запитом: для дітей чи ні, категорія, вік, теги й короткий опис.
+ * Збагатити батч подій одним запитом: для дітей чи ні, категорія, вік, теги, короткий опис і заклад.
  * Повертає масив тієї ж довжини (null для подій без відповіді) або null при помилці запиту.
  */
 export async function enrichEvents (events = []) {
@@ -291,6 +293,7 @@ export async function enrichEvents (events = []) {
 - "ageFrom": мінімальний вік у роках (ціле число 0–18), лише якщо він вказаний в описі (наприклад «3+», «від 6 років»); інакше null.
 - "tags": до 5 коротких тегів українською в нижньому регістрі (жанр, формат, тема), наприклад ["лялькова вистава", "казка"].
 - "summary": 1–2 речення українською, до 160 символів, для картки події: про що подія і чим вона цікава дітям. Без дати, адреси, ціни й закладу, не повторюй назву, без емодзі й без тексту великими літерами. Якщо в описі нема про що писати — null.
+- "venue": назва закладу без адреси й міста, слово в слово як на початку location (наприклад «Львівський академічний театр ляльок»). Якщо в location лише адреса, візьми назву з опису; якщо назви ніде немає — null.
 
 Категорії (слаг — назва):
 ${categories}
@@ -299,7 +302,7 @@ ${categories}
 ${JSON.stringify(items)}
 
 Поверни ТІЛЬКИ валідний JSON, по одному обʼєкту на кожну подію з тим самим "i":
-{"results":[{"i":0,"isForKids":true,"category":"teatry","ageFrom":3,"tags":["лялькова вистава","казка"],"summary":"..."}]}`
+{"results":[{"i":0,"isForKids":true,"category":"teatry","ageFrom":3,"tags":["лялькова вистава","казка"],"summary":"...","venue":"Львівський академічний театр ляльок"}]}`
 
   try {
     const result = await callModel(prompt)
