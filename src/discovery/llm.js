@@ -217,6 +217,14 @@ ${html}
 const MAX_AGE = 18
 const MAX_TAGS = 5
 const MAX_TAG = 30
+const MAX_SUMMARY = 200
+
+function normalizeSummary (value) {
+  if (typeof value !== 'string') return null
+  const clean = value.replace(/\s+/g, ' ').trim()
+  // Задовгий текст не обрізаємо посеред речення, а відкидаємо
+  return clean && clean.length <= MAX_SUMMARY ? clean : null
+}
 
 function normalizeAge (value) {
   const n = typeof value === 'string' && /^\s*\d+\s*$/.test(value) ? Number(value) : value
@@ -242,7 +250,8 @@ export function normalizeEnrichment (raw) {
     isForKids: typeof raw.isForKids === 'boolean' ? raw.isForKids : null,
     category: CATEGORY_SLUGS.has(slug) ? slug : null,
     ageFrom: normalizeAge(raw.ageFrom),
-    tags: normalizeTags(raw.tags)
+    tags: normalizeTags(raw.tags),
+    summary: normalizeSummary(raw.summary)
   }
 }
 
@@ -263,7 +272,7 @@ export function parseEnrichmentResponse (parsed, count) {
 }
 
 /**
- * Збагатити батч подій одним запитом: для дітей чи ні, категорія, вік і теги.
+ * Збагатити батч подій одним запитом: для дітей чи ні, категорія, вік, теги й короткий опис.
  * Повертає масив тієї ж довжини (null для подій без відповіді) або null при помилці запиту.
  */
 export async function enrichEvents (events = []) {
@@ -281,6 +290,7 @@ export async function enrichEvents (events = []) {
 - "category": один слаг зі списку нижче, що найкраще підходить; якщо жоден не підходить — null.
 - "ageFrom": мінімальний вік у роках (ціле число 0–18), лише якщо він вказаний в описі (наприклад «3+», «від 6 років»); інакше null.
 - "tags": до 5 коротких тегів українською в нижньому регістрі (жанр, формат, тема), наприклад ["лялькова вистава", "казка"].
+- "summary": 1–2 речення українською, до 160 символів, для картки події: про що подія і чим вона цікава дітям. Без дати, адреси, ціни й закладу, не повторюй назву, без емодзі й без тексту великими літерами. Якщо в описі нема про що писати — null.
 
 Категорії (слаг — назва):
 ${categories}
@@ -289,7 +299,7 @@ ${categories}
 ${JSON.stringify(items)}
 
 Поверни ТІЛЬКИ валідний JSON, по одному обʼєкту на кожну подію з тим самим "i":
-{"results":[{"i":0,"isForKids":true,"category":"teatry","ageFrom":3,"tags":["лялькова вистава","казка"]}]}`
+{"results":[{"i":0,"isForKids":true,"category":"teatry","ageFrom":3,"tags":["лялькова вистава","казка"],"summary":"..."}]}`
 
   try {
     const result = await callModel(prompt)
