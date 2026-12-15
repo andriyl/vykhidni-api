@@ -382,15 +382,28 @@ export async function scanSites ({ siteId } = {}) {
         await requestQueue.drop().catch(() => {})
       }
 
-      // AI-збагачення: для дітей чи ні, категорія, вік, теги, короткий опис і заклад
+      // AI-збагачення: для дітей чи ні, категорія, вік, теги, короткий опис і заклад.
+      // Беремо всі ще не оброблені актуальні чернетки, а не лише нові: якщо AI був
+      // недоступний, наступний скан спробує ще раз. Найближчі за датою — першими.
+      // Події, які модератор уже схвалив чи відхилив, AI не чіпає.
       try {
+        const { enrichBatchSize, enrichMaxPerRun } = config.gemini
         const toEnrich = await prisma.event.findMany({
-          where: { siteConfigId: site.id, status: 'DRAFT', aiProcessed: false },
+          where: {
+            siteConfigId: site.id,
+            aiProcessed: false,
+            status: 'DRAFT',
+            OR: [
+              { unixTime: null },
+              { unixTime: { gte: Math.floor(Date.now() / 1000) } }
+            ]
+          },
+          orderBy: { unixTime: { sort: 'asc', nulls: 'last' } },
+          take: enrichMaxPerRun,
           select: { id: true, title: true, date: true, location: true, description: true }
         })
         let rejected = 0
         let failed = 0
-        const { enrichBatchSize } = config.gemini
         for (let start = 0; start < toEnrich.length; start += enrichBatchSize) {
           const batch = toEnrich.slice(start, start + enrichBatchSize)
           const results = await enrichEvents(batch)
@@ -424,8 +437,8 @@ export async function scanSites ({ siteId } = {}) {
           )
         }
         if (failed) {
-          log.warn(`⚠️ ${site.name}: AI не обробив ${failed} подій, залишено DRAFT`)
-          broadcastLog(`⚠️ ${site.name}: AI не обробив ${failed} подій, залишено DRAFT`)
+          log.warn(`⚠️ ${site.name}: AI не обробив ${failed} подій, спробуємо на наступному скані`)
+          broadcastLog(`⚠️ ${site.name}: AI не обробив ${failed} подій, спробуємо на наступному скані`)
         }
       } catch (error) {
         log.warn(`⚠️ ${site.name}: помилка AI-збагачення: ${error.message}`)

@@ -75,10 +75,11 @@ export const config = {
   gemini: {
     accounts: geminiAccounts,
     freeLimits: { rpm: 10, tpm: 250000, rpd: 500 },
-    maxAttempts: 3, // спроб на один запит дискавері
-    retryDelayMs: 1000, // × номер спроби
+    maxAttempts: 3, // спроб на один запит до LLM
+    retryDelayMs: 20000, // пауза перед повтором після 503 (модель перевантажена)
     rateLimitDelayMs: 13000, // пауза після 429
     enrichBatchSize: 20, // подій в одному запиті AI-збагачення після скану
+    enrichMaxPerRun: 100, // максимум подій на AI-збагачення за один скан сайту
     enrichDescriptionChars: 1500 // скільки опису події віддаємо моделі
   },
   googleMaps: {
