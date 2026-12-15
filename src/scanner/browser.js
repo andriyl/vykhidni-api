@@ -17,6 +17,23 @@ export async function autoScroll (page, rounds = 3) {
   }
 }
 
+export async function scrollToLoadAll (page, itemSelector, maxRounds = 10) {
+  const count = () => page.evaluate((sel) => {
+    try { return document.querySelectorAll(sel).length } catch { return 0 }
+  }, itemSelector)
+
+  let before = await count()
+  const initial = before
+  for (let i = 0; i < maxRounds; i += 1) {
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+    await page.waitForTimeout(1500)
+    const after = await count()
+    if (after <= before) break
+    before = after
+  }
+  return before - initial
+}
+
 /**
  * Click a "show more" control. The selector is preferred; text is used as a
  * fallback because sites often change generated class names.

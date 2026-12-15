@@ -1,7 +1,7 @@
 import { PlaywrightCrawler, RequestQueue } from 'crawlee'
 import { prisma } from '../db/prisma.js'
 import { broadcastLog, formatEventDate, getCoordinates, normalizePrice, toUnix } from '../utils.js'
-import { clickLoadMore } from './browser.js'
+import { clickLoadMore, scrollToLoadAll } from './browser.js'
 import { extractDetail, extractItems, getAction, normalizeActions } from './extract.js'
 import { enrichEvents } from '../discovery/llm.js'
 import { config } from '../config.js'
@@ -291,7 +291,19 @@ export async function scanSites ({ siteId } = {}) {
               if (clicks) {
                 log.info(`➕ Loaded more: ${clicks} click(s)`)
               }
-            } else if (paginationAction) {
+            } else {
+              // Сайти з нескінченною прокруткою (напр. kontramarka) довантажують
+              // картки, лише коли сторінку гортають
+              const loaded = await scrollToLoadAll(
+                page,
+                listItemsAction.item || listItemsAction.selector
+              )
+              if (loaded) {
+                log.info(`➕ Loaded on scroll: ${loaded} item(s)`)
+              }
+            }
+
+            if (paginationAction && paginationAction.mode !== 'loadMore') {
               try {
                 const maxPages = Number(paginationAction.maxPages) || defaultMaxPages
                 const param = paginationAction.param || 'page'
