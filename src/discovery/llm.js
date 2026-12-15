@@ -126,7 +126,7 @@ async function callModel (prompt) {
     if (!retryable || attempt === maxAttempts) {
       return { data: null, usage: null }
     }
-    const delay = /429/i.test(message) ? rateLimitDelayMs : retryDelayMs * attempt
+    const delay = /429/i.test(message) ? rateLimitDelayMs : retryDelayMs
     await new Promise((resolve) => setTimeout(resolve, delay))
   }
   return { data: null, usage: null }
