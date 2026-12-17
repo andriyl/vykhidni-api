@@ -53,12 +53,13 @@ model Event {
 // Показ події. date/time/unixTime самої події — її найближчий показ.
 model EventShow {
   id       Int     @id @default(autoincrement())
-  eventId  Int
+  eventId  Int     @map("event_id")
   event    Event   @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  unixTime Int
+  unixTime Int     @map("unix_time")
   time     String? // "11:00"; null, якщо на джерелі є лише дата
   price    String?
 
   @@unique([eventId, unixTime])
   @@index([unixTime])
+  @@map("event_shows")
 }
