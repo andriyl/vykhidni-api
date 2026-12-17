@@ -1,8 +1,9 @@
 import { PlaywrightCrawler, RequestQueue } from 'crawlee'
 import { prisma } from '../db/prisma.js'
-import { broadcastLog, formatEventDate, getCoordinates, normalizePrice, toUnix } from '../utils.js'
-import { clickLoadMore, scrollToLoadAll } from './browser.js'
+import { broadcastLog, formatEventDate, getCoordinates, normalizePrice } from '../utils.js'
+import { clickLoadMore, scrollToLoadAll, skipStaleCache } from './browser.js'
 import { extractDetail, extractItems, getAction, normalizeActions } from './extract.js'
+import { groupByUrl, missingShows, nearestShow, toShows } from './shows.js'
 import { enrichEvents } from '../discovery/llm.js'
 import { config } from '../config.js'
 import { logger } from '../logger.js'
@@ -101,71 +102,63 @@ async function hydrateEvent (page, event, detailAction) {
   }
 }
 
-async function saveEvent (site, event, stats, seenUrls) {
-  if (!event?.url) return false
-  if (seenUrls.has(event.url)) {
-    stats.skipped += 1
-    return false
-  }
-
-  // Не перезаписуємо та не доповнюємо івенти, що вже затверджені
-  const existing = await prisma.event
-    .findUnique({
-      where: { url: event.url },
-      select: { id: true, status: true }
+// Подія вже є в базі: тексти й статус не чіпаємо, навіть у затверджених,
+// лише додаємо нові покази й пересуваємо дату події на найближчий.
+async function updateShows (existing, { event, cards, sharedLink }) {
+  if (sharedLink) return 0
+  const added = missingShows(toShows(cards), existing.shows)
+  if (added.length) {
+    await prisma.eventShow.createMany({
+      data: added.map((show) => ({ ...show, eventId: existing.id })),
+      skipDuplicates: true
     })
-    .catch(() => null)
-  if (
-    existing &&
-    existing.status === 'APPROVED'
-  ) {
-    seenUrls.add(event.url)
-    stats.skipped += 1
-    return false
   }
 
-  try {
-    if (existing) {
-      // Якщо івент вже існує, але не затверджений - не оновлюємо, лише рахуємо
-      seenUrls.add(event.url)
-      stats.skipped += 1
-      return false
-    }
-
-    const coords = await getCoordinates(event.location)
-    const unixTime = toUnix(event.date, event.time) || null
-    const dateStr = unixTime ? formatEventDate(unixTime) : String(event.date || '') || null
-    const clockTime = /(\d{1,2})[:.](\d{2})/.exec(String(event.date || ''))
-    const timeStr = event.time || (clockTime ? `${clockTime[1].padStart(2, '0')}:${clockTime[2]}` : null)
-
-    await prisma.event.create({
-      data: {
-        title: event.title || event.url,
-        date: dateStr,
-        time: timeStr,
-        location: event.location || null,
-        description: event.description || null,
-        image: event.image || null,
-        price: normalizePrice(event.price),
-        url: event.url,
-        siteConfigId: site.id,
-        unixTime,
-        coordinates: coords ? `${coords.lat},${coords.lon}` : null
-      }
-    })
-    seenUrls.add(event.url)
-    broadcastLog(`✅ Saved: ${event.title || event.url}`)
-    return true
-  } catch (error) {
-    if (error.code === 'P2002') {
-      seenUrls.add(event.url)
-      stats.skipped += 1
-      log.warn(`⚠️ Already exists: ${event.url}`)
-    } else {
-      log.error(`❌ Error saving event: ${error.message}`)
-    }
-    return false
+  const nearest = nearestShow([...existing.shows, ...added])
+  const data = {}
+  if (nearest && nearest.unixTime !== existing.unixTime) {
+    data.unixTime = nearest.unixTime
+    data.date = formatEventDate(nearest.unixTime)
+    data.time = nearest.time
   }
+  // Раніше замість картинки зберігалась заглушка lazy-load
+  if (existing.image?.startsWith('data:') && event.image) data.image = event.image
+  if (Object.keys(data).length) {
+    await prisma.event.update({ where: { id: existing.id }, data })
+  }
+  return added.length
+}
+
+function findExisting (url) {
+  return prisma.event.findUnique({
+    where: { url },
+    select: { id: true, unixTime: true, image: true, shows: true }
+  })
+}
+
+async function createEvent (site, { event, cards }) {
+  const coords = await getCoordinates(event.location)
+  // Одна картка: hydrateEvent міг доповнити її датою чи часом зі сторінки події
+  const shows = toShows(cards.length > 1 ? cards : [event])
+  const nearest = nearestShow(shows)
+
+  await prisma.event.create({
+    data: {
+      title: event.title || event.url,
+      date: nearest ? formatEventDate(nearest.unixTime) : String(event.date || '') || null,
+      time: nearest ? nearest.time : event.time || null,
+      location: event.location || null,
+      description: event.description || null,
+      image: event.image || null,
+      price: normalizePrice(event.price),
+      url: event.url,
+      siteConfigId: site.id,
+      unixTime: nearest?.unixTime ?? null,
+      coordinates: coords ? `${coords.lat},${coords.lon}` : null,
+      shows: { create: shows }
+    }
+  })
+  broadcastLog(`✅ Saved: ${event.title || event.url} (показів: ${shows.length})`)
 }
 
 /**
@@ -231,7 +224,7 @@ export async function scanSites ({ siteId } = {}) {
       log.info(`🔍 Scanning site: ${site.name} (${site.startUrl})`)
       broadcastLog(`🔍 Скануємо сайт: ${site.name}`)
 
-      const stats = { skipped: 0 }
+      const stats = { skipped: 0, addedShows: 0 }
 
       const existingUrls = await prisma.event
         .findMany({
@@ -249,13 +242,23 @@ export async function scanSites ({ siteId } = {}) {
       const requestQueue = await RequestQueue.open(queueName)
 
       const saveFromList = async (page) => {
-        const events = await extractItems(page, listItemsAction)
+        const rows = await extractItems(page, listItemsAction)
 
-        for (const event of events) {
-          if (seenUrls.has(event.url)) {
-            stats.skipped += 1
+        for (const group of groupByUrl(rows)) {
+          const { event } = group
+          try {
+            const existing = await findExisting(event.url)
+            if (existing) {
+              seenUrls.add(event.url)
+              stats.skipped += 1
+              stats.addedShows += await updateShows(existing, group)
+              continue
+            }
+          } catch (error) {
+            log.error(`❌ Error updating shows for ${event.url}: ${error.message}`)
             continue
           }
+
           // Stop hydrating after repeated failures: a slow site otherwise eats
           // the request handler timeout and its pagination pages never load.
           if (hydrateBudget > 0 && hydrateFailures < 3) {
@@ -263,8 +266,20 @@ export async function scanSites ({ siteId } = {}) {
             hydrateBudget -= 1
             if (!hydrated) hydrateFailures += 1
           }
-          if (await saveEvent(site, event, stats, seenUrls)) {
+          try {
+            await createEvent(site, group)
+            seenUrls.add(event.url)
             newEvents.push(event)
+          } catch (error) {
+            if (error.code !== 'P2002') {
+              log.error(`❌ Error saving event: ${error.message}`)
+              continue
+            }
+            // Паралельна сторінка пагінації встигла створити цю подію
+            seenUrls.add(event.url)
+            stats.skipped += 1
+            const existing = await findExisting(event.url)
+            if (existing) stats.addedShows += await updateShows(existing, group)
           }
         }
       }
@@ -278,8 +293,11 @@ export async function scanSites ({ siteId } = {}) {
           navigationTimeoutSecs,
           requestHandlerTimeoutSecs,
           launchContext: { userAgent },
-          async requestHandler ({ page, request, enqueueLinks }) {
+          async requestHandler ({ page, request, response, enqueueLinks }) {
             if (activeScanState.stopped) throw new Error('SCAN_STOPPED')
+            if (await skipStaleCache(page, response)) {
+              log.info(`♻️ Bypassed LiteSpeed cache: ${request.url}`)
+            }
             await page.waitForTimeout(renderWaitMs)
 
             if (paginationAction?.mode === 'loadMore') {
@@ -444,9 +462,10 @@ export async function scanSites ({ siteId } = {}) {
         log.warn(`⚠️ ${site.name}: помилка AI-збагачення: ${error.message}`)
       }
 
-      log.info(`📦 ${site.name}: saved ${newEvents.length} events`)
+      log.info(`📦 ${site.name}: saved ${newEvents.length} events, added ${stats.addedShows} shows`)
       broadcastLog(
         `📦 ${site.name}: нових подій ${newEvents.length}` +
+        (stats.addedShows ? `, нових показів ${stats.addedShows}` : '') +
         (stats.skipped ? `, пропущено ${stats.skipped}` : '')
       )
       totalEvents += newEvents.length

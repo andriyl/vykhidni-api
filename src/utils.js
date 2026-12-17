@@ -85,12 +85,20 @@ export function parseTimeParts (timeStr) {
   return { hours: +match[1], minutes: +match[2] }
 }
 
+// Час із рядка дати («19 грудня, 11:00» → "11:00"). Саму дату прибираємо:
+// інакше «12.12.2026» читається як 12:12.
+export function clockTime (dateStr) {
+  const text = String(dateStr || '').replace(/\d{1,4}[-./]\d{1,2}[-./]\d{2,4}/, ' ')
+  const match = text.match(/(\d{1,2})[:.](\d{2})/)
+  return match ? `${match[1].padStart(2, '0')}:${match[2]}` : null
+}
+
 export function toUnix (dateStr, timeStr) {
   const parts = parseDateParts(dateStr)
   if (!parts) return null
 
   const { hours, minutes } = parseTimeParts(
-    timeStr && timeStr.trim() ? timeStr : dateStr
+    timeStr && timeStr.trim() ? timeStr : clockTime(dateStr)
   )
 
   const jsDate = new Date(

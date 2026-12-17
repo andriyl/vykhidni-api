@@ -2,6 +2,11 @@ import { prisma } from '../db/prisma.js'
 
 const EVENT_STATUSES = new Set(['DRAFT', 'APPROVED', 'REJECTED'])
 
+const shows = {
+  select: { id: true, unixTime: true, time: true, price: true },
+  orderBy: { unixTime: 'asc' }
+}
+
 // GET /events?_start=0&_end=10
 export default async function eventRoutes (fastify) {
   fastify.get('/events', async (request, reply) => {
@@ -20,20 +25,22 @@ export default async function eventRoutes (fastify) {
       where.siteConfigId = configId
     }
     if (dateFrom || dateTo) {
-      where.unixTime = {}
+      // Подія підходить, якщо в період потрапляє хоч один її показ
+      const range = {}
+      where.shows = { some: { unixTime: range } }
       if (dateFrom) {
         const from = Number.parseInt(dateFrom, 10)
         if (!Number.isInteger(from)) {
           return reply.code(400).send({ error: 'Invalid dateFrom' })
         }
-        where.unixTime.gte = from
+        range.gte = from
       }
       if (dateTo) {
         const to = Number.parseInt(dateTo, 10)
         if (!Number.isInteger(to)) {
           return reply.code(400).send({ error: 'Invalid dateTo' })
         }
-        where.unixTime.lte = to
+        range.lte = to
       }
     }
 
@@ -59,7 +66,8 @@ export default async function eventRoutes (fastify) {
       orderBy: { createdAt: 'desc' },
       where,
       include: {
-        siteConfig: { select: { name: true } }
+        siteConfig: { select: { name: true } },
+        shows
       }
     }), prisma.event.count({ where })])
 
@@ -84,7 +92,8 @@ export default async function eventRoutes (fastify) {
       include: {
         siteConfig: {
           select: { name: true }
-        }
+        },
+        shows
       }
     })
 

@@ -47,4 +47,18 @@ model Event {
   price        String? // як на джерелі: "450 грн", "100–500 грн"
   duration     Int? // тривалість, хвилин
   tags         String[]   @default([])
+  shows        EventShow[]
+}
+
+// Показ події. date/time/unixTime самої події — її найближчий показ.
+model EventShow {
+  id       Int     @id @default(autoincrement())
+  eventId  Int
+  event    Event   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  unixTime Int
+  time     String? // "11:00"; null, якщо на джерелі є лише дата
+  price    String?
+
+  @@unique([eventId, unixTime])
+  @@index([unixTime])
 }
