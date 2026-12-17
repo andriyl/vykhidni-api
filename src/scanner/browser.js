@@ -10,6 +10,22 @@ export async function safeGoto (page, url, { timeout = 45000 } = {}) {
   return response
 }
 
+/**
+ * LiteSpeed Cache може до тижня віддавати браузеру стару афішу. Унікальний
+ * параметр у запиті оминає кеш, і сторінка приходить свіжою.
+ */
+export async function skipStaleCache (page, response) {
+  const headers = Object.keys(response?.headers() || {})
+  if (!headers.some((name) => name.startsWith('x-litespeed'))) return false
+  const original = page.url()
+  const url = new URL(original)
+  url.searchParams.set('_', Date.now())
+  const fresh = await page.goto(url.toString(), { waitUntil: 'load' }).catch(() => null)
+  if (fresh?.ok()) return true
+  await page.goto(original, { waitUntil: 'load' })
+  return false
+}
+
 export async function autoScroll (page, rounds = 3) {
   for (let i = 0; i < rounds; i += 1) {
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))

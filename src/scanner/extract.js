@@ -247,12 +247,14 @@ export async function extractItems (
           if (el.tagName === 'META') return clean(el.getAttribute('content'))
           const img = el.tagName === 'IMG' ? el : el.querySelector?.('img')
           if (img) {
+            // data: — заглушка lazy-load, справжня адреса лежить у data-src
             return (
-              clean(img.currentSrc) ||
-              clean(img.getAttribute('src')) ||
-              clean(img.getAttribute('data-src')) ||
-              clean(img.getAttribute('data-bg')) ||
-              bg(img)
+              [
+                clean(img.currentSrc),
+                clean(img.getAttribute('src')),
+                clean(img.getAttribute('data-src')),
+                clean(img.getAttribute('data-bg'))
+              ].find((src) => src && !src.startsWith('data:')) || bg(img)
             )
           }
           return (
