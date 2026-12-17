@@ -8,46 +8,49 @@ datasource db {
 }
 
 model SiteConfig {
-  id              Int                 @id @default(autoincrement())
+  id              Int       @id @default(autoincrement())
   name            String
-  startUrl        String              @unique
+  startUrl        String    @unique @map("start_url")
   actions         Json
-  createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @updatedAt
-  status          String              @default("ACTIVE") // ACTIVE | DRAFT | REVIEW | FAILED
-  sourceType      String? // jsonld | microdata | heuristic | llm | manual
-  discoveryReport Json?
-  deletedAt       DateTime?
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  status          String    @default("ACTIVE") // ACTIVE | DRAFT | REVIEW | FAILED
+  sourceType      String?   @map("source_type") // jsonld | microdata | heuristic | llm | manual
+  discoveryReport Json?     @map("discovery_report")
+  deletedAt       DateTime? @map("deleted_at")
   events          Event[]
 
   @@index([deletedAt])
+  @@map("site_configs")
 }
 
 model Event {
-  id           Int        @id @default(autoincrement())
+  id           Int         @id @default(autoincrement())
   title        String
   date         String?
   time         String?
   location     String?
   description  String?
   image        String?
-  unixTime     Int?
+  unixTime     Int?        @map("unix_time")
   coordinates  String?
-  url          String     @unique
-  status       String     @default("DRAFT")
-  createdAt    DateTime   @default(now())
-  siteConfigId Int
-  siteConfig   SiteConfig @relation(fields: [siteConfigId], references: [id])
+  url          String      @unique
+  status       String      @default("DRAFT")
+  createdAt    DateTime    @default(now()) @map("created_at")
+  siteConfigId Int         @map("site_config_id")
+  siteConfig   SiteConfig  @relation(fields: [siteConfigId], references: [id])
   category     String?
-  isForKids    Boolean?
-  aiProcessed  Boolean    @default(false)
+  isForKids    Boolean?    @map("is_for_kids")
+  aiProcessed  Boolean     @default(false) @map("ai_processed")
   summary      String? // короткий опис для картки
   venue        String? // назва закладу окремо від адреси в location
-  ageFrom      Int? // мінімальний вік, років
+  ageFrom      Int?        @map("age_from") // мінімальний вік, років
   price        String? // як на джерелі: "450 грн", "100–500 грн"
   duration     Int? // тривалість, хвилин
-  tags         String[]   @default([])
+  tags         String[]    @default([])
   shows        EventShow[]
+
+  @@map("events")
 }
 
 // Показ події. date/time/unixTime самої події — її найближчий показ.
