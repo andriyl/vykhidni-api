@@ -1,4 +1,6 @@
 import { prisma } from '../db/prisma.js'
+import { eventLocationSelect, findOrCreateLocation, toEventJson } from '../locations.js'
+import { normalizeAddress } from '../utils.js'
 
 const EVENT_STATUSES = new Set(['DRAFT', 'APPROVED', 'REJECTED'])
 
@@ -67,6 +69,7 @@ export default async function eventRoutes (fastify) {
       where,
       include: {
         siteConfig: { select: { name: true } },
+        location: eventLocationSelect,
         shows
       }
     }), prisma.event.count({ where })])
@@ -75,9 +78,7 @@ export default async function eventRoutes (fastify) {
       .header('X-Total-Count', total.toString())
       .header('Access-Control-Expose-Headers', 'X-Total-Count')
 
-    return data.map((event) => ({
-      ...event, siteConfigName: event.siteConfig.name
-    }))
+    return data.map(toEventJson)
   })
 
   // GET /events/:id
@@ -93,6 +94,7 @@ export default async function eventRoutes (fastify) {
         siteConfig: {
           select: { name: true }
         },
+        location: eventLocationSelect,
         shows
       }
     })
@@ -101,9 +103,7 @@ export default async function eventRoutes (fastify) {
       return reply.code(404).send({ error: 'Event not found' })
     }
 
-    return {
-      ...event, siteConfigName: event.siteConfig.name
-    }
+    return toEventJson(event)
   })
 
   // PATCH /events/:id
@@ -115,9 +115,9 @@ export default async function eventRoutes (fastify) {
 
     const body = request.body || {}
     const editableFields = [
-      'title', 'date', 'time', 'location', 'description', 'image', 'url',
+      'title', 'date', 'time', 'description', 'image', 'url',
       'status', 'siteConfigId', 'category',
-      'summary', 'venue', 'ageFrom', 'price', 'duration', 'tags'
+      'summary', 'ageFrom', 'price', 'duration', 'tags'
     ]
 
     const dataToUpdate = {}
@@ -126,8 +126,8 @@ export default async function eventRoutes (fastify) {
     }
 
     for (const field of [
-      'title', 'date', 'time', 'location', 'description', 'image', 'url',
-      'status', 'category', 'summary', 'venue', 'price'
+      'title', 'date', 'time', 'description', 'image', 'url',
+      'status', 'category', 'summary', 'price'
     ]) {
       const value = dataToUpdate[field]
       if (value !== undefined && value !== null && typeof value !== 'string') {
@@ -174,25 +174,50 @@ export default async function eventRoutes (fastify) {
       }
       dataToUpdate.siteConfigId = configId
     }
-    if (!Object.keys(dataToUpdate).length) {
+    if (body.location !== undefined && body.location !== null && typeof body.location !== 'string') {
+      return reply.code(400).send({ error: 'location має бути рядком' })
+    }
+    if (body.location === undefined && !Object.keys(dataToUpdate).length) {
       return reply.code(400).send({ error: 'Немає полів для оновлення' })
     }
 
     try {
       const existing = await prisma.event.findUnique({
-        where: { id: eventId }
+        where: { id: eventId },
+        include: { location: { select: { address: true, addresses: { select: { address: true } } } } }
       })
 
       if (!existing) {
         return reply.code(404).send({ error: 'Event not found' })
       }
 
+      // Адмінка надсилає адресу текстом разом з усією формою: міняємо локацію,
+      // лише якщо адреса справді інша. Вибрана адміном локація — ADMIN.
+      if (body.location !== undefined) {
+        const raw = (body.location || '').trim()
+        const address = raw ? normalizeAddress(raw) : ''
+        const known = existing.location &&
+          (raw === existing.location.address || existing.location.addresses.some((a) => a.address === address))
+        if (!raw) {
+          dataToUpdate.locationId = null
+          dataToUpdate.locationSource = null
+        } else if (!known) {
+          const locationId = await findOrCreateLocation(raw)
+          if (!locationId) {
+            return reply.code(400).send({ error: 'Адресу не знайдено: перевірте написання' })
+          }
+          dataToUpdate.locationId = locationId
+          dataToUpdate.locationSource = 'ADMIN'
+        }
+      }
+
       const updated = await prisma.event.update({
         where: { id: eventId },
-        data: dataToUpdate
+        data: dataToUpdate,
+        include: { location: eventLocationSelect }
       })
 
-      return updated
+      return toEventJson(updated)
     } catch (err) {
       fastify.log.error(err)
       if (err.code === 'P2025') {

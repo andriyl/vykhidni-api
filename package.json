@@ -10,7 +10,7 @@
     "lint:fix": "npm run lint -- --fix",
     "prisma:migrate": "prisma migrate dev",
     "test": "node --test",
-    "backfill:coords": "node scripts/backfill-coordinates.js"
+    "backfill:locations": "node scripts/backfill-locations.js"
   },
   "keywords": [],
   "author": "",
