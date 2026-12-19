@@ -5,6 +5,7 @@ import { scanSites } from './scanner/scanner.js'
 import siteConfigRoutes from './routes/sites-config.js'
 import eventRoutes from './routes/events.js'
 import providerRoutes from './routes/providers.js'
+import locationRoutes from './routes/locations.js'
 import { addLogClient, broadcastLog } from './utils.js'
 import { config } from './config.js'
 import { logger } from './logger.js'
@@ -21,6 +22,7 @@ await fastify.register(fastifyWebsocket)
 fastify.register(eventRoutes)
 fastify.register(siteConfigRoutes)
 fastify.register(providerRoutes)
+fastify.register(locationRoutes)
 
 fastify.get('/logs', { websocket: true }, (socket, req) => {
   addLogClient({ socket, req })

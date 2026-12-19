@@ -8,48 +8,59 @@ datasource db {
 }
 
 model SiteConfig {
-  id              Int       @id @default(autoincrement())
-  name            String
-  startUrl        String    @unique @map("start_url")
-  actions         Json
-  createdAt       DateTime  @default(now()) @map("created_at")
-  updatedAt       DateTime  @updatedAt @map("updated_at")
-  status          String    @default("ACTIVE") // ACTIVE | DRAFT | REVIEW | FAILED
-  sourceType      String?   @map("source_type") // jsonld | microdata | heuristic | llm | manual
-  discoveryReport Json?     @map("discovery_report")
-  deletedAt       DateTime? @map("deleted_at")
-  events          Event[]
+  id                Int       @id @default(autoincrement())
+  name              String
+  startUrl          String    @unique @map("start_url")
+  actions           Json
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+  status            String    @default("ACTIVE") // ACTIVE | DRAFT | REVIEW | FAILED
+  sourceType        String?   @map("source_type") // jsonld | microdata | heuristic | llm | manual
+  discoveryReport   Json?     @map("discovery_report")
+  deletedAt         DateTime? @map("deleted_at")
+  // PER_EVENT — адреса в кожній події; SINGLE — один заклад; null — ще не визначено
+  locationMode      String?   @map("location_mode")
+  // Локація сайту, лише для SINGLE
+  defaultLocationId Int?      @map("default_location_id")
+  defaultLocation   Location? @relation(fields: [defaultLocationId], references: [id])
+  events            Event[]
 
   @@index([deletedAt])
   @@map("site_configs")
 }
 
 model Event {
-  id           Int         @id @default(autoincrement())
-  title        String
-  date         String?
-  time         String?
-  location     String?
-  description  String?
-  image        String?
-  unixTime     Int?        @map("unix_time")
-  coordinates  String?
-  url          String      @unique
-  status       String      @default("DRAFT")
-  createdAt    DateTime    @default(now()) @map("created_at")
-  siteConfigId Int         @map("site_config_id")
-  siteConfig   SiteConfig  @relation(fields: [siteConfigId], references: [id])
-  category     String?
-  isForKids    Boolean?    @map("is_for_kids")
-  aiProcessed  Boolean     @default(false) @map("ai_processed")
-  summary      String? // короткий опис для картки
-  venue        String? // назва закладу окремо від адреси в location
-  ageFrom      Int?        @map("age_from") // мінімальний вік, років
-  price        String? // як на джерелі: "450 грн", "100–500 грн"
-  duration     Int? // тривалість, хвилин
-  tags         String[]    @default([])
-  shows        EventShow[]
+  id             Int         @id @default(autoincrement())
+  title          String
+  date           String?
+  time           String?
+  rawLocation    String?     @map("raw_location") // адреса, як її написав сайт
+  description    String?
+  image          String?
+  unixTime       Int?        @map("unix_time")
+  coordinates    String? // застаріле: координати беремо з локації
+  url            String      @unique
+  status         String      @default("DRAFT")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  siteConfigId   Int         @map("site_config_id")
+  siteConfig     SiteConfig  @relation(fields: [siteConfigId], references: [id])
+  category       String?
+  isForKids      Boolean?    @map("is_for_kids")
+  aiProcessed    Boolean     @default(false) @map("ai_processed")
+  summary        String? // короткий опис для картки
+  venue          String? // застаріле: назва закладу — locations.name
+  ageFrom        Int?        @map("age_from") // мінімальний вік, років
+  price          String? // як на джерелі: "450 грн", "100–500 грн"
+  duration       Int? // тривалість, хвилин
+  tags           String[]    @default([])
+  shows          EventShow[]
+  // Немає локації — подія не потрапляє на карту
+  locationId     Int?        @map("location_id")
+  location       Location?   @relation(fields: [locationId], references: [id])
+  // EVENT — з адреси в події; SITE — локація сайту; ADMIN — вибрав адмін
+  locationSource String?     @map("location_source")
 
+  @@index([locationId])
   @@map("events")
 }
 
@@ -65,4 +76,31 @@ model EventShow {
   @@unique([eventId, unixTime])
   @@index([unixTime])
   @@map("event_shows")
+}
+
+// Місце події. Без координат локації не буває.
+model Location {
+  id        Int               @id @default(autoincrement())
+  address   String // основна нормалізована адреса (normalizeAddress)
+  lat       Float
+  lon       Float
+  name      String? // назва закладу
+  createdAt DateTime          @default(now()) @map("created_at")
+  updatedAt DateTime          @updatedAt @map("updated_at")
+  addresses LocationAddress[]
+  events    Event[]
+  sites     SiteConfig[]
+
+  @@map("locations")
+}
+
+// Усі написання адреси, що ведуть до локації: основне й ті, що додались після злиття.
+model LocationAddress {
+  id         Int      @id @default(autoincrement())
+  address    String   @unique // нормалізована
+  locationId Int      @map("location_id")
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@index([locationId])
+  @@map("location_addresses")
 }

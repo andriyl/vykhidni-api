@@ -1,6 +1,7 @@
 import { PlaywrightCrawler, RequestQueue } from 'crawlee'
 import { prisma } from '../db/prisma.js'
-import { broadcastLog, formatEventDate, getCoordinates, normalizePrice } from '../utils.js'
+import { broadcastLog, formatEventDate, normalizePrice } from '../utils.js'
+import { findOrCreateLocation } from '../locations.js'
 import { clickLoadMore, scrollToLoadAll, skipStaleCache } from './browser.js'
 import { extractDetail, extractItems, getAction, normalizeActions } from './extract.js'
 import { groupByUrl, missingShows, nearestShow, toShows } from './shows.js'
@@ -137,7 +138,7 @@ function findExisting (url) {
 }
 
 async function createEvent (site, { event, cards }) {
-  const coords = await getCoordinates(event.location)
+  const locationId = await findOrCreateLocation(event.location)
   // Одна картка: hydrateEvent міг доповнити її датою чи часом зі сторінки події
   const shows = toShows(cards.length > 1 ? cards : [event])
   const nearest = nearestShow(shows)
@@ -147,14 +148,15 @@ async function createEvent (site, { event, cards }) {
       title: event.title || event.url,
       date: nearest ? formatEventDate(nearest.unixTime) : String(event.date || '') || null,
       time: nearest ? nearest.time : event.time || null,
-      location: event.location || null,
+      rawLocation: event.location || null,
+      locationId,
+      locationSource: locationId ? 'EVENT' : null,
       description: event.description || null,
       image: event.image || null,
       price: normalizePrice(event.price),
       url: event.url,
       siteConfigId: site.id,
       unixTime: nearest?.unixTime ?? null,
-      coordinates: coords ? `${coords.lat},${coords.lon}` : null,
       shows: { create: shows }
     }
   })
@@ -418,13 +420,13 @@ export async function scanSites ({ siteId } = {}) {
           },
           orderBy: { unixTime: { sort: 'asc', nulls: 'last' } },
           take: enrichMaxPerRun,
-          select: { id: true, title: true, date: true, location: true, description: true }
+          select: { id: true, title: true, date: true, rawLocation: true, description: true, locationId: true }
         })
         let rejected = 0
         let failed = 0
         for (let start = 0; start < toEnrich.length; start += enrichBatchSize) {
           const batch = toEnrich.slice(start, start + enrichBatchSize)
-          const results = await enrichEvents(batch)
+          const results = await enrichEvents(batch.map((e) => ({ ...e, location: e.rawLocation })))
           for (let i = 0; i < batch.length; i += 1) {
             const ai = results?.[i]
             // Без isForKids подію не позначаємо обробленою: наступний скан спробує ще раз
@@ -440,11 +442,17 @@ export async function scanSites ({ siteId } = {}) {
                 ageFrom: ai.ageFrom,
                 tags: ai.tags,
                 summary: ai.summary,
-                venue: ai.venue,
                 aiProcessed: true,
                 ...(ai.isForKids ? {} : { status: 'REJECTED' })
               }
             })
+            // Назву закладу пишемо в локацію, лише якщо там її ще немає: назву від адміна не чіпаємо
+            if (ai.venue && batch[i].locationId) {
+              await prisma.location.updateMany({
+                where: { id: batch[i].locationId, name: null },
+                data: { name: ai.venue }
+              })
+            }
             if (!ai.isForKids) rejected += 1
           }
         }
