@@ -72,3 +72,37 @@ test('«один заклад» без локації сайту не можна
 test('«адреса в кожній події» не потребує локації сайту', () => {
   assert.equal(siteLocationProblem({ locationMode: 'PER_EVENT', defaultLocationId: null }), null)
 })
+
+const { newEventLocation, rescanLocation } = await import('../src/locations.js')
+
+const theatre = { locationMode: 'SINGLE', defaultLocationId: 14 }
+const network = { locationMode: 'PER_EVENT', defaultLocationId: null }
+
+test('нова подія: адреса з події важливіша за локацію сайту', () => {
+  assert.deepEqual(newEventLocation(7, theatre), { locationId: 7, locationSource: 'EVENT' })
+  assert.deepEqual(newEventLocation(7, network), { locationId: 7, locationSource: 'EVENT' })
+})
+
+test('нова подія без адреси: локація сайту лише для «один заклад»', () => {
+  assert.deepEqual(newEventLocation(null, theatre), { locationId: 14, locationSource: 'SITE' })
+  assert.deepEqual(newEventLocation(null, network), { locationId: null, locationSource: null })
+})
+
+test('повторний скан: локацію від адміна й з адреси події не чіпаємо', () => {
+  assert.equal(rescanLocation({ locationId: 3, locationSource: 'ADMIN' }, theatre, 7), null)
+  assert.equal(rescanLocation({ locationId: 3, locationSource: 'EVENT' }, theatre, 7), null)
+})
+
+test('повторний скан: локація сайту переходить на нову, якщо адмін її змінив', () => {
+  assert.deepEqual(rescanLocation({ locationId: 3, locationSource: 'SITE' }, theatre, null), { locationId: 14, locationSource: 'SITE' })
+  assert.equal(rescanLocation({ locationId: 14, locationSource: 'SITE' }, theatre, null), null)
+  // Сайт уже не «один заклад»: лишаємо як є
+  assert.equal(rescanLocation({ locationId: 3, locationSource: 'SITE' }, network, null), null)
+})
+
+test('повторний скан: подію без локації пробуємо заповнити знову', () => {
+  const empty = { locationId: null, locationSource: null }
+  assert.deepEqual(rescanLocation(empty, theatre, null), { locationId: 14, locationSource: 'SITE' })
+  assert.deepEqual(rescanLocation(empty, network, 7), { locationId: 7, locationSource: 'EVENT' })
+  assert.equal(rescanLocation(empty, network, null), null)
+})

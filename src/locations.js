@@ -61,3 +61,28 @@ export function siteLocationProblem ({ locationMode, defaultLocationId }) {
   if (locationMode === 'SINGLE' && !defaultLocationId) return 'Для режиму «один заклад» виберіть локацію сайту'
   return null
 }
+
+const none = { locationId: null, locationSource: null }
+
+// Нова подія. eventLocationId — локація за адресою з самої події: вона важливіша
+// за локацію сайту навіть для «один заклад» (виїзна вистава).
+export function newEventLocation (eventLocationId, site) {
+  if (eventLocationId) return { locationId: eventLocationId, locationSource: 'EVENT' }
+  if (site.locationMode === 'SINGLE' && site.defaultLocationId) {
+    return { locationId: site.defaultLocationId, locationSource: 'SITE' }
+  }
+  return none
+}
+
+// Повторний скан наявної події: що записати; null — нічого не міняти.
+// Вибране адміном і взяте з адреси події не чіпаємо; локацію сайту оновлюємо,
+// якщо адмін вибрав іншу; подію без локації пробуємо заповнити знову.
+export function rescanLocation (existing, site, eventLocationId) {
+  if (existing.locationSource === 'ADMIN' || existing.locationSource === 'EVENT') return null
+  if (existing.locationId && existing.locationSource !== 'SITE') return null
+  const next = existing.locationSource === 'SITE'
+    ? newEventLocation(null, site)
+    : newEventLocation(eventLocationId, site)
+  if (!next.locationId || next.locationId === existing.locationId) return null
+  return next
+}
