@@ -6,11 +6,14 @@ import {
   normalizeStartUrl
 } from '../discovery/discover.js'
 import { getScanState, stopScan } from '../scanner/scanner.js'
+import { LOCATION_MODES, siteLocationProblem } from '../locations.js'
 
 const activeDiscoveries = new Set()
 
 const NOT_FOUND = 'SiteConfig not found'
 const INVALID_ID = 'Invalid SiteConfig id'
+
+const include = { defaultLocation: { select: { id: true, address: true, name: true } } }
 
 function parseId (value) {
   const id = Number(value)
@@ -87,7 +90,8 @@ export default async function siteConfigRoutes (fastify) {
         where,
         skip,
         take,
-        orderBy: { createdAt: 'desc' }
+        orderBy: { createdAt: 'desc' },
+        include
       }),
       prisma.siteConfig.count({ where })
     ])
@@ -104,7 +108,8 @@ export default async function siteConfigRoutes (fastify) {
     if (!id) return reply.code(400).send({ error: INVALID_ID })
 
     const config = await prisma.siteConfig.findFirst({
-      where: { id, deletedAt: null }
+      where: { id, deletedAt: null },
+      include
     })
 
     if (!config) {
@@ -220,7 +225,8 @@ export default async function siteConfigRoutes (fastify) {
     if (!id) return reply.code(400).send({ error: INVALID_ID })
 
     const config = await prisma.siteConfig.findFirst({
-      where: { id, deletedAt: null }
+      where: { id, deletedAt: null },
+      include
     })
 
     if (!config) {
@@ -229,6 +235,8 @@ export default async function siteConfigRoutes (fastify) {
 
     return {
       id: config.id,
+      locationMode: config.locationMode,
+      defaultLocation: config.defaultLocation,
       name: config.name,
       startUrl: config.startUrl,
       status: config.status,
@@ -246,15 +254,18 @@ export default async function siteConfigRoutes (fastify) {
     try {
       const existing = await prisma.siteConfig.findFirst({
         where: { id, deletedAt: null },
-        select: { id: true }
+        select: { id: true, locationMode: true, defaultLocationId: true }
       })
       if (!existing) {
         return reply.code(404).send({ error: NOT_FOUND })
       }
+      const problem = siteLocationProblem(existing)
+      if (problem) return reply.code(400).send({ error: problem })
 
       const updated = await prisma.siteConfig.update({
         where: { id },
-        data: { status: 'ACTIVE' }
+        data: { status: 'ACTIVE' },
+        include
       })
 
       broadcastLog(`✅ Сайт #${id} активовано: ${updated.name}`)
@@ -286,7 +297,7 @@ export default async function siteConfigRoutes (fastify) {
     if (!id) return reply.code(400).send({ error: INVALID_ID })
 
     const body = request.body || {}
-    const { name, startUrl, actions, status } = body
+    const { name, startUrl, actions, status, locationMode, defaultLocationId } = body
     const data = {}
 
     if (name !== undefined) {
@@ -318,6 +329,20 @@ export default async function siteConfigRoutes (fastify) {
       data.status = status
     }
 
+    if (locationMode !== undefined) {
+      if (locationMode !== null && !LOCATION_MODES.includes(locationMode)) {
+        return reply.code(400).send({ error: 'locationMode має бути PER_EVENT, SINGLE або null' })
+      }
+      data.locationMode = locationMode
+    }
+
+    if (defaultLocationId !== undefined) {
+      if (defaultLocationId !== null && !(Number.isInteger(defaultLocationId) && defaultLocationId > 0)) {
+        return reply.code(400).send({ error: 'defaultLocationId має бути id локації або null' })
+      }
+      data.defaultLocationId = defaultLocationId
+    }
+
     if (!Object.keys(data).length) {
       return reply.code(400).send({ error: 'Немає полів для оновлення' })
     }
@@ -325,15 +350,26 @@ export default async function siteConfigRoutes (fastify) {
     try {
       const existing = await prisma.siteConfig.findFirst({
         where: { id, deletedAt: null },
-        select: { id: true }
+        select: { id: true, status: true, locationMode: true, defaultLocationId: true }
       })
       if (!existing) {
         return reply.code(404).send({ error: NOT_FOUND })
       }
 
+      const next = { ...existing, ...data }
+      // Локація сайту лише для «один заклад»
+      if (next.locationMode !== 'SINGLE') next.defaultLocationId = data.defaultLocationId = null
+      if (data.defaultLocationId) {
+        const location = await prisma.location.findUnique({ where: { id: data.defaultLocationId }, select: { id: true } })
+        if (!location) return reply.code(400).send({ error: 'Локацію не знайдено' })
+      }
+      const problem = next.status === 'ACTIVE' && siteLocationProblem(next)
+      if (problem) return reply.code(400).send({ error: `Сайт не можна активувати. ${problem}` })
+
       const updated = await prisma.siteConfig.update({
         where: { id },
-        data
+        data,
+        include
       })
 
       return updated

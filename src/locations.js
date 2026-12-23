@@ -52,3 +52,12 @@ export async function findOrCreateLocation (raw, { coords } = {}) {
     throw error
   }
 }
+
+export const LOCATION_MODES = ['PER_EVENT', 'SINGLE']
+
+// Чому сайт не можна активувати чи сканувати; null — з локацією все гаразд
+export function siteLocationProblem ({ locationMode, defaultLocationId }) {
+  if (!locationMode) return 'Не визначено локацію сайту: виберіть режим'
+  if (locationMode === 'SINGLE' && !defaultLocationId) return 'Для режиму «один заклад» виберіть локацію сайту'
+  return null
+}

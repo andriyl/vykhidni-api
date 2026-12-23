@@ -57,3 +57,18 @@ test('нормалізована адреса після повторної но
     assert.equal(normalizeAddress(address), address)
   }
 })
+
+const { siteLocationProblem } = await import('../src/locations.js')
+
+test('сайт без режиму локації не можна активувати', () => {
+  assert.ok(siteLocationProblem({ locationMode: null, defaultLocationId: null }))
+})
+
+test('«один заклад» без локації сайту не можна активувати', () => {
+  assert.ok(siteLocationProblem({ locationMode: 'SINGLE', defaultLocationId: null }))
+  assert.equal(siteLocationProblem({ locationMode: 'SINGLE', defaultLocationId: 14 }), null)
+})
+
+test('«адреса в кожній події» не потребує локації сайту', () => {
+  assert.equal(siteLocationProblem({ locationMode: 'PER_EVENT', defaultLocationId: null }), null)
+})
