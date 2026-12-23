@@ -1,7 +1,7 @@
 import { PlaywrightCrawler, RequestQueue } from 'crawlee'
 import { prisma } from '../db/prisma.js'
 import { broadcastLog, formatEventDate, normalizePrice } from '../utils.js'
-import { findOrCreateLocation } from '../locations.js'
+import { findOrCreateLocation, newEventLocation, rescanLocation, siteLocationProblem } from '../locations.js'
 import { clickLoadMore, scrollToLoadAll, skipStaleCache } from './browser.js'
 import { extractDetail, extractItems, getAction, normalizeActions } from './extract.js'
 import { groupByUrl, missingShows, nearestShow, toShows } from './shows.js'
@@ -104,8 +104,10 @@ async function hydrateEvent (page, event, detailAction) {
 }
 
 // Подія вже є в базі: тексти й статус не чіпаємо, навіть у затверджених,
-// лише додаємо нові покази й пересуваємо дату події на найближчий.
-async function updateShows (existing, { event, cards, sharedLink }) {
+// лише додаємо нові покази, пересуваємо дату події на найближчий і
+// оновлюємо локацію за правилами повторного скану.
+async function updateShows (site, existing, { event, cards, sharedLink }) {
+  await updateLocation(site, existing, event)
   if (sharedLink) return 0
   const added = missingShows(toShows(cards), existing.shows)
   if (added.length) {
@@ -130,15 +132,34 @@ async function updateShows (existing, { event, cards, sharedLink }) {
   return added.length
 }
 
+async function updateLocation (site, existing, event) {
+  // Геокодуємо лише для події без локації: решті адреса з картки не потрібна
+  const address = existing.locationId ? null : event.location || existing.rawLocation
+  const next = rescanLocation(existing, site, address && await findOrCreateLocation(address))
+  const data = { ...next }
+  if (!existing.rawLocation && event.location) data.rawLocation = event.location
+  if (Object.keys(data).length) {
+    await prisma.event.update({ where: { id: existing.id }, data })
+  }
+}
+
 function findExisting (url) {
   return prisma.event.findUnique({
     where: { url },
-    select: { id: true, unixTime: true, image: true, shows: true }
+    select: {
+      id: true,
+      unixTime: true,
+      image: true,
+      shows: true,
+      locationId: true,
+      locationSource: true,
+      rawLocation: true
+    }
   })
 }
 
 async function createEvent (site, { event, cards }) {
-  const locationId = await findOrCreateLocation(event.location)
+  const location = newEventLocation(await findOrCreateLocation(event.location), site)
   // Одна картка: hydrateEvent міг доповнити її датою чи часом зі сторінки події
   const shows = toShows(cards.length > 1 ? cards : [event])
   const nearest = nearestShow(shows)
@@ -149,8 +170,7 @@ async function createEvent (site, { event, cards }) {
       date: nearest ? formatEventDate(nearest.unixTime) : String(event.date || '') || null,
       time: nearest ? nearest.time : event.time || null,
       rawLocation: event.location || null,
-      locationId,
-      locationSource: locationId ? 'EVENT' : null,
+      ...location,
       description: event.description || null,
       image: event.image || null,
       price: normalizePrice(event.price),
@@ -209,6 +229,13 @@ export async function scanSites ({ siteId } = {}) {
         continue
       }
 
+      // Без режиму локації події лягли б без локації: адмін має спершу вибрати режим
+      if (siteLocationProblem(site)) {
+        log.warn(`❌ ${site.name}: не визначено локацію сайту, сканування не відбулося`)
+        broadcastLog(`❌ ${site.name}: не визначено локацію сайту, сканування не відбулося`)
+        continue
+      }
+
       const actions = normalizeActions(site.actions)
       const paginationAction = getAction(actions, 'paginate')
       const listItemsAction = getAction(actions, 'extractListItems')
@@ -253,7 +280,7 @@ export async function scanSites ({ siteId } = {}) {
             if (existing) {
               seenUrls.add(event.url)
               stats.skipped += 1
-              stats.addedShows += await updateShows(existing, group)
+              stats.addedShows += await updateShows(site, existing, group)
               continue
             }
           } catch (error) {
@@ -281,7 +308,7 @@ export async function scanSites ({ siteId } = {}) {
             seenUrls.add(event.url)
             stats.skipped += 1
             const existing = await findExisting(event.url)
-            if (existing) stats.addedShows += await updateShows(existing, group)
+            if (existing) stats.addedShows += await updateShows(site, existing, group)
           }
         }
       }
@@ -468,6 +495,14 @@ export async function scanSites ({ siteId } = {}) {
         }
       } catch (error) {
         log.warn(`⚠️ ${site.name}: помилка AI-збагачення: ${error.message}`)
+      }
+
+      const withoutLocation = await prisma.event.count({
+        where: { siteConfigId: site.id, locationId: null, status: { not: 'REJECTED' } }
+      })
+      if (withoutLocation) {
+        log.warn(`⚠️ ${site.name}: ${withoutLocation} подій без локації`)
+        broadcastLog(`⚠️ ${site.name}: ${withoutLocation} подій без локації`)
       }
 
       log.info(`📦 ${site.name}: saved ${newEvents.length} events, added ${stats.addedShows} shows`)

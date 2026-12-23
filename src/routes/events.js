@@ -222,6 +222,14 @@ export default async function eventRoutes (fastify) {
         }
       }
 
+      // Без локації подія не потрапляє на карту: затвердити таку не можна,
+      // і в затвердженої локацію не прибрати
+      const status = dataToUpdate.status ?? existing.status
+      const locationId = dataToUpdate.locationId !== undefined ? dataToUpdate.locationId : existing.locationId
+      if (status === 'APPROVED' && !locationId) {
+        return reply.code(400).send({ error: 'Не можна затвердити подію без локації' })
+      }
+
       const updated = await prisma.event.update({
         where: { id: eventId },
         data: dataToUpdate,
