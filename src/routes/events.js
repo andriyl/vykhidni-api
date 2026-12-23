@@ -11,8 +11,16 @@ const shows = {
 
 // GET /events?_start=0&_end=10
 export default async function eventRoutes (fastify) {
-  fastify.get('/events', async (request, reply) => {
-    const { _start, _end, status, siteConfigId, dateFrom, dateTo } = request.query
+  // Fastify (ajv) сам перетворює 'true'/'false' на boolean, інакше — 400
+  const listSchema = {
+    querystring: {
+      type: 'object',
+      properties: { hasLocation: { type: 'boolean' } }
+    }
+  }
+
+  fastify.get('/events', { schema: listSchema }, async (request, reply) => {
+    const { _start, _end, status, siteConfigId, dateFrom, dateTo, hasLocation } = request.query
 
     const where = {}
     if (status) {
@@ -25,6 +33,9 @@ export default async function eventRoutes (fastify) {
         return reply.code(400).send({ error: 'Invalid siteConfigId' })
       }
       where.siteConfigId = configId
+    }
+    if (hasLocation !== undefined) {
+      where.locationId = hasLocation ? { not: null } : null
     }
     if (dateFrom || dateTo) {
       // Подія підходить, якщо в період потрапляє хоч один її показ
