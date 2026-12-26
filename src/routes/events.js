@@ -1,8 +1,21 @@
 import { prisma } from '../db/prisma.js'
 import { eventLocationSelect, findOrCreateLocation, toEventJson } from '../locations.js'
-import { normalizeAddress } from '../utils.js'
+import { normalizeAddress, parseSort } from '../utils.js'
 
 const EVENT_STATUSES = new Set(['DRAFT', 'APPROVED', 'REJECTED'])
+
+// Колонки списку подій в адмінці, за якими можна сортувати
+const sortFields = {
+  id: 'id',
+  title: 'title',
+  status: 'status',
+  siteConfigId: 'siteConfigId',
+  aiProcessed: 'aiProcessed',
+  // «Дата події» — рядок, тож сортуємо за часом найближчого показу
+  date: (order) => ({ unixTime: { sort: order, nulls: 'last' } }),
+  location: (order) => ({ location: { address: order } }),
+  createdAt: 'createdAt'
+}
 
 const shows = {
   select: { id: true, unixTime: true, time: true, price: true },
@@ -57,6 +70,9 @@ export default async function eventRoutes (fastify) {
       }
     }
 
+    const { orderBy, error: sortError } = parseSort(request.query, sortFields, { createdAt: 'desc' })
+    if (sortError) return reply.code(400).send({ error: sortError })
+
     const usePagination = _start !== undefined && _end !== undefined
     let skip
     let take
@@ -76,7 +92,7 @@ export default async function eventRoutes (fastify) {
     const [data, total] = await Promise.all([prisma.event.findMany({
       skip,
       take,
-      orderBy: { createdAt: 'desc' },
+      orderBy,
       where,
       include: {
         siteConfig: { select: { name: true } },
