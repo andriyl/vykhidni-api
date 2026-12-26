@@ -1,5 +1,5 @@
 import { prisma } from '../db/prisma.js'
-import { broadcastLog } from '../utils.js'
+import { broadcastLog, parseSort } from '../utils.js'
 import { logger } from '../logger.js'
 import {
   discoverSite,
@@ -12,6 +12,16 @@ const activeDiscoveries = new Set()
 
 const NOT_FOUND = 'SiteConfig not found'
 const INVALID_ID = 'Invalid SiteConfig id'
+
+const sortFields = {
+  id: 'id',
+  name: 'name',
+  startUrl: 'startUrl',
+  status: 'status',
+  locationMode: (order) => ({ locationMode: { sort: order, nulls: 'first' } }),
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+}
 
 const include = { defaultLocation: { select: { id: true, address: true, name: true } } }
 
@@ -84,13 +94,15 @@ export default async function siteConfigRoutes (fastify) {
     const take = Number.isInteger(end) && end > skip ? end - skip : 10
 
     const where = { deletedAt: null }
+    const { orderBy, error: sortError } = parseSort(request.query, sortFields, { createdAt: 'desc' })
+    if (sortError) return reply.code(400).send({ error: sortError })
 
     const [data, total] = await Promise.all([
       prisma.siteConfig.findMany({
         where,
         skip,
         take,
-        orderBy: { createdAt: 'desc' },
+        orderBy,
         include
       }),
       prisma.siteConfig.count({ where })

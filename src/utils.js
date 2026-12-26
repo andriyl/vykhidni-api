@@ -315,3 +315,26 @@ export async function getCoordinates (address) {
   }
   return null
 }
+
+/**
+ * Сортування списку з query refine simple-rest: _sort=title,id&_order=asc,desc.
+ * fields — дозволені поля: назва колонки Prisma або функція (order) => orderBy
+ * для полів, що сортуються інакше (зв'язки, null у кінці). Без _sort — fallback.
+ * Повертає { orderBy } або { error } для 400.
+ */
+export function parseSort ({ _sort, _order }, fields, fallback) {
+  if (!_sort) return { orderBy: fallback }
+  const names = String(_sort).split(',')
+  const orders = String(_order || '').split(',')
+  const orderBy = []
+  for (const [i, name] of names.entries()) {
+    const field = Object.hasOwn(fields, name) ? fields[name] : null
+    const order = (orders[i] || 'asc').toLowerCase()
+    if (!field) return { error: `Не можна сортувати за ${name}` }
+    if (order !== 'asc' && order !== 'desc') return { error: '_order має бути asc або desc' }
+    orderBy.push(typeof field === 'function' ? field(order) : { [field]: order })
+  }
+  // Сталий порядок рядків з однаковим значенням: інакше сторінки перемішуються
+  if (!names.includes('id')) orderBy.push({ id: 'asc' })
+  return { orderBy }
+}

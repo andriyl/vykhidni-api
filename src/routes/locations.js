@@ -1,6 +1,6 @@
 import { prisma } from '../db/prisma.js'
 import { findOrCreateLocation } from '../locations.js'
-import { getCoordinates, normalizeAddress } from '../utils.js'
+import { getCoordinates, normalizeAddress, parseSort } from '../utils.js'
 
 const select = {
   id: true,
@@ -11,6 +11,13 @@ const select = {
   createdAt: true,
   updatedAt: true,
   _count: { select: { events: true } }
+}
+
+const sortFields = {
+  id: 'id',
+  address: 'address',
+  name: (order) => ({ name: { sort: order, nulls: 'last' } }),
+  eventsCount: (order) => ({ events: { _count: order } })
 }
 
 const toJson = ({ _count, ...location }) => ({ ...location, eventsCount: _count.events })
@@ -55,6 +62,9 @@ export default async function locationRoutes (fastify) {
       ]
     }
 
+    const { orderBy, error: sortError } = parseSort(request.query, sortFields, { address: 'asc' })
+    if (sortError) return reply.code(400).send({ error: sortError })
+
     let skip
     let take
     if (_start !== undefined && _end !== undefined) {
@@ -67,7 +77,7 @@ export default async function locationRoutes (fastify) {
     }
 
     const [data, total] = await Promise.all([
-      prisma.location.findMany({ skip, take, where, orderBy: { address: 'asc' }, select }),
+      prisma.location.findMany({ skip, take, where, orderBy, select }),
       prisma.location.count({ where })
     ])
 
