@@ -40,6 +40,17 @@ const UA_MONTHS = {
   грудня: 12
 }
 
+// Рік, коли сайт його не вказав. Афіша показує найближчі покази, і вони
+// бувають по обидва боки Нового року: наприкінці грудня «27 грудня» — цього
+// року, а «31 січня» — наступного; на початку січня «28 грудня» — минулого.
+// Беремо найраніший рік, у якому дата не минула більш ніж місяць тому
+// (місяць запасу — для подій, що щойно минули).
+export function guessYear (month, day, now = new Date()) {
+  const monthAgo = new Date(now.getFullYear(), now.getMonth() - 1, now.getDate())
+  const year = now.getFullYear()
+  return [year - 1, year, year + 1].find((y) => new Date(y, month - 1, day) >= monthAgo) ?? year + 1
+}
+
 export function parseDateParts (dateStr) {
   if (!dateStr || typeof dateStr !== 'string') return null
 
@@ -60,7 +71,7 @@ export function parseDateParts (dateStr) {
       return {
         day: +match[1],
         month,
-        year: match[3] ? +match[3] : new Date().getFullYear()
+        year: match[3] ? +match[3] : guessYear(month, +match[1])
       }
     }
   }
@@ -71,7 +82,7 @@ export function parseDateParts (dateStr) {
     if (month >= 1 && month <= 12) {
       const year = match[3]
         ? +match[3] < 100 ? +match[3] + 2000 : +match[3]
-        : new Date().getFullYear()
+        : guessYear(month, +match[1])
       return { day: +match[1], month, year }
     }
   }
@@ -160,7 +171,8 @@ export function validateEvent (raw = {}) {
     title.length <= 300 &&
     url.length > 0 &&
     Boolean(parseDateParts(date)) &&
-    (time === '' || /^([01]\d|2[0-3])[:.][0-5]\d$/.test(time)) &&
+    // «12:00, 14:00» — кілька показів одного дня
+    (time === '' || /^([01]\d|2[0-3])[:.][0-5]\d(, ([01]\d|2[0-3])[:.][0-5]\d)*$/.test(time)) &&
     description.length <= MAX_DESCRIPTION
 
   const normalized = { title, date, time, location, description, image, url }

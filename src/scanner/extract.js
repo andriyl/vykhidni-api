@@ -149,11 +149,18 @@ export function normalizeEvent (raw, pageUrl) {
 
   // Many sites put a full ISO datetime or a date range into the time field;
   // keep HH:mm and drop anything that is not a clock time (time is optional).
+  // Кілька показів в один день («12:00 | 14:00») лишаємо через кому:
+  // toShows зробить з них окремі покази.
   const iso = out.time.match(/T(\d{1,2}):(\d{2})/)
-  const plain = out.time.match(/^(\d{1,2})[:.](\d{2})(?::\d{2})?$/)
+  const clock = String.raw`\d{1,2}[:.]\d{2}(?::\d{2})?`
+  const plain = new RegExp(`^${clock}(?:\\s*[|,;/]\\s*${clock})*$`).test(out.time.trim())
   if (iso) out.time = `${iso[1].padStart(2, '0')}:${iso[2]}`
-  else if (plain) out.time = `${plain[1].padStart(2, '0')}:${plain[2]}`
-  else out.time = ''
+  else if (plain) {
+    out.time = out.time
+      .match(/\d{1,2}[:.]\d{2}/g)
+      .map((time) => time.replace('.', ':').padStart(5, '0'))
+      .join(', ')
+  } else out.time = ''
 
   out.url = normalizeUrl(raw?.url, pageUrl)
   out.image = out.image ? normalizeUrl(out.image, pageUrl) : ''

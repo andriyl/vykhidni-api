@@ -34,7 +34,13 @@ export function toShow (raw) {
 /** Унікальні за часом покази з карток, від найранішого. */
 export function toShows (cards) {
   const byTime = new Map()
-  for (const card of cards) {
+  // «12:00, 14:00» в одній картці — два покази того самого дня
+  const single = cards.flatMap((card) =>
+    card.time?.includes(',')
+      ? card.time.split(',').map((time) => ({ ...card, time: time.trim() }))
+      : [card]
+  )
+  for (const card of single) {
     const show = toShow(card)
     if (show && !byTime.has(show.unixTime)) byTime.set(show.unixTime, show)
   }
