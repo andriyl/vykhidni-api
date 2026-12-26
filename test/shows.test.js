@@ -56,3 +56,9 @@ test('найближчий показ: майбутній, а якщо всі м
   assert.equal(nearestShow(shows, 400).unixTime, 300)
   assert.equal(nearestShow([], 1), null)
 })
+
+test('кілька часів у картці — окремі покази того самого дня', () => {
+  const shows = toShows([card('31.01.2027', '12:00, 14:00')])
+  assert.deepEqual(shows.map((show) => show.time), ['12:00', '14:00'])
+  assert.deepEqual(shows.map((show) => show.unixTime), [toUnix('31.01.2027', '12:00'), toUnix('31.01.2027', '14:00')])
+})
