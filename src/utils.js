@@ -231,6 +231,11 @@ export function normalizeAddress (address) {
 
   const streetAt = unique.findIndex((part) => expandStreetType(part))
   if (streetAt === -1) {
+    // «Театральна, 6»: вулиця без «вул.» стоїть перед окремим номером будинку
+    const numberAt = unique.findIndex((part) => /\d/.test(part))
+    if (numberAt > 0 && HOUSE_NUMBER.test(unique[numberAt]) && !/\d/.test(unique[numberAt - 1])) {
+      return withCity([`${unique[numberAt - 1]}, ${unique[numberAt]}`])
+    }
     const withNumber = unique.filter((part) => /\d/.test(part))
     return withCity(withNumber.length ? withNumber : unique)
   }
