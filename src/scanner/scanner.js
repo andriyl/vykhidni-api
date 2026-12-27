@@ -143,23 +143,46 @@ async function updateLocation (site, existing, event) {
   }
 }
 
+const existingSelect = {
+  id: true,
+  unixTime: true,
+  image: true,
+  shows: true,
+  locationId: true,
+  locationSource: true,
+  rawLocation: true
+}
+
 function findExisting (url) {
-  return prisma.event.findUnique({
-    where: { url },
-    select: {
-      id: true,
-      unixTime: true,
-      image: true,
-      shows: true,
-      locationId: true,
-      locationSource: true,
-      rawLocation: true
-    }
+  return prisma.event.findUnique({ where: { url }, select: existingSelect })
+}
+
+// Деякі сайти (напр. philharmonia.lviv.ua) дають кожній даті окрему сторінку.
+// Подія сайту з тією самою назвою на тій самій локації — той самий захід:
+// нова дата стає його показом, а не окремою подією.
+async function findTwin (site, title, locationId) {
+  if (!title?.trim() || !locationId) return null
+  return prisma.event.findFirst({
+    where: { siteConfigId: site.id, locationId, title: { equals: title.trim(), mode: 'insensitive' } },
+    orderBy: { id: 'asc' },
+    select: existingSelect
   })
 }
 
-async function createEvent (site, { event, cards }) {
-  const location = newEventLocation(await findOrCreateLocation(event.location), site)
+async function eventLocation (site, event) {
+  return newEventLocation(await findOrCreateLocation(event.location), site)
+}
+
+// Нова подія або, якщо вже є такий самий захід, нові покази в ньому.
+// Повертає кількість доданих показів у наявну подію; null — створено нову.
+async function createEvent (site, group, location) {
+  const { event, cards } = group
+  const twin = await findTwin(site, event.title, location.locationId)
+  if (twin) {
+    const added = await updateShows(site, twin, group)
+    broadcastLog(`🔗 ${event.title}: інша сторінка того самого заходу (${event.url}), показів додано: ${added}`)
+    return added
+  }
   // Одна картка: hydrateEvent міг доповнити її датою чи часом зі сторінки події
   const shows = toShows(cards.length > 1 ? cards : [event])
   const nearest = nearestShow(shows)
@@ -181,6 +204,7 @@ async function createEvent (site, { event, cards }) {
     }
   })
   broadcastLog(`✅ Saved: ${event.title || event.url} (показів: ${shows.length})`)
+  return null
 }
 
 /**
@@ -288,6 +312,26 @@ export async function scanSites ({ siteId } = {}) {
             continue
           }
 
+          // Інша сторінка вже відомого заходу і дата є в картці: сторінку
+          // не відкриваємо, щоб не витрачати на неї ліміт hydrateLimit
+          let location
+          let locatedBy
+          try {
+            location = await eventLocation(site, event)
+            locatedBy = event.location
+            const twin = toShows(group.cards).length &&
+              await findTwin(site, event.title, location.locationId)
+            if (twin) {
+              seenUrls.add(event.url)
+              stats.skipped += 1
+              stats.addedShows += await updateShows(site, twin, group)
+              continue
+            }
+          } catch (error) {
+            log.error(`❌ Error updating shows for ${event.url}: ${error.message}`)
+            continue
+          }
+
           // Stop hydrating after repeated failures: a slow site otherwise eats
           // the request handler timeout and its pagination pages never load.
           if (hydrateBudget > 0 && hydrateFailures < 3) {
@@ -296,9 +340,15 @@ export async function scanSites ({ siteId } = {}) {
             if (!hydrated) hydrateFailures += 1
           }
           try {
-            await createEvent(site, group)
+            // Сторінка події могла дати адресу, якої не було в картці
+            if (event.location !== locatedBy) location = await eventLocation(site, event)
+            const added = await createEvent(site, group, location)
             seenUrls.add(event.url)
-            newEvents.push(event)
+            if (added === null) newEvents.push(event)
+            else {
+              stats.skipped += 1
+              stats.addedShows += added
+            }
           } catch (error) {
             if (error.code !== 'P2002') {
               log.error(`❌ Error saving event: ${error.message}`)
