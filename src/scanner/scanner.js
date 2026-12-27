@@ -2,7 +2,7 @@ import { PlaywrightCrawler, RequestQueue } from 'crawlee'
 import { prisma } from '../db/prisma.js'
 import { broadcastLog, formatEventDate, normalizePrice } from '../utils.js'
 import { findOrCreateLocation, newEventLocation, rescanLocation, siteLocationProblem } from '../locations.js'
-import { clickLoadMore, scrollToLoadAll, skipStaleCache } from './browser.js'
+import { clickLoadMore, defineAjaxUrl, scrollToLoadAll, skipStaleCache } from './browser.js'
 import { extractDetail, extractItems, getAction, normalizeActions } from './extract.js'
 import { groupByUrl, missingShows, nearestShow, toShows } from './shows.js'
 import { enrichEvents } from '../discovery/llm.js'
@@ -322,6 +322,7 @@ export async function scanSites ({ siteId } = {}) {
           navigationTimeoutSecs,
           requestHandlerTimeoutSecs,
           launchContext: { userAgent },
+          preNavigationHooks: [({ page }) => defineAjaxUrl(page)],
           async requestHandler ({ page, request, response, enqueueLinks }) {
             if (activeScanState.stopped) throw new Error('SCAN_STOPPED')
             if (await skipStaleCache(page, response)) {
