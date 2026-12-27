@@ -89,6 +89,52 @@ export function parseDateParts (dateStr) {
   return null
 }
 
+const RANGE_DASH = /\s+[-–—]\s+|\s*[–—]\s*/
+
+/**
+ * Проміжок дат, як у виставок: «20 листопада 2026 — 22 січня 2027 року»,
+ * «20 — 22 листопада», «20.11–22.01». null — це не проміжок (одна дата чи
+ * «19 грудня, 12:00 - 14:00», де після тире лише час).
+ */
+export function parseDateRange (dateStr, now = new Date()) {
+  if (!dateStr || typeof dateStr !== 'string') return null
+  const sides = dateStr.split(RANGE_DASH)
+  if (sides.length !== 2) return null
+  const [left, right] = sides.map((side) => side.trim())
+
+  const end = parseDateParts(right)
+  if (!end) return null
+  const explicitYear = (side) => /\d{4}/.test(side) || /\d{1,2}[./-]\d{1,2}[./-]\d{2}(?!\d)/.test(side)
+
+  // «20 — 22 листопада»: у лівій частині лише день
+  let start = /^\d{1,2}$/.test(left)
+    ? { day: +left, month: end.month, year: end.year }
+    : parseDateParts(left)
+  if (!start) return null
+
+  if (!explicitYear(left)) {
+    // Рік кінця відомий — початок того ж року, або попереднього, якщо
+    // місяць початку пізніший («20 грудня — 10 січня 2027»)
+    if (explicitYear(right)) {
+      start = { ...start, year: start.month > end.month ? end.year - 1 : end.year }
+    } else {
+      start = { ...start, year: guessYear(start.month, start.day, now) }
+    }
+  }
+  if (!explicitYear(right)) {
+    const sameYear = { ...end, year: start.year }
+    const before = new Date(sameYear.year, sameYear.month - 1, sameYear.day) <
+      new Date(start.year, start.month - 1, start.day)
+    end.year = before ? start.year + 1 : start.year
+  }
+
+  const startDate = new Date(start.year, start.month - 1, start.day)
+  const endDate = new Date(end.year, end.month - 1, end.day, 23, 59, 59)
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) return null
+  if (endDate <= startDate) return null
+  return { start, end, startUnix: startDate.getTime() / 1000, endUnix: Math.floor(endDate.getTime() / 1000) }
+}
+
 export function parseTimeParts (timeStr) {
   if (!timeStr || typeof timeStr !== 'string') return { hours: 0, minutes: 0 }
   const match = timeStr.match(/(\d{1,2})[:.](\d{2})/)
