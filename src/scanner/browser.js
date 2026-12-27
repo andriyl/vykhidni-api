@@ -26,6 +26,18 @@ export async function skipStaleCache (page, response) {
   return false
 }
 
+/**
+ * WordPress-теми (напр. philharmonia.lviv.ua) довантажують афішу скриптом, що
+ * стоїть вище за оголошення ajaxurl. У headless-браузері перший запит падає з
+ * «ajaxurl is not defined», і «Завантажити ще» зависає назавжди. Оголошуємо
+ * стандартну адресу WordPress до скриптів сторінки; сайт потім перевизначить її.
+ */
+export async function defineAjaxUrl (page) {
+  await page.addInitScript(() => {
+    window.ajaxurl = `${location.origin}/wp-admin/admin-ajax.php`
+  })
+}
+
 export async function autoScroll (page, rounds = 3) {
   for (let i = 0; i < rounds; i += 1) {
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
