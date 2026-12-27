@@ -1,10 +1,10 @@
 import { PlaywrightCrawler, RequestQueue } from 'crawlee'
 import { prisma } from '../db/prisma.js'
-import { broadcastLog, formatEventDate, normalizePrice } from '../utils.js'
+import { broadcastLog, normalizePrice } from '../utils.js'
 import { findOrCreateLocation, newEventLocation, rescanLocation, siteLocationProblem } from '../locations.js'
 import { clickLoadMore, defineAjaxUrl, scrollToLoadAll, skipStaleCache } from './browser.js'
 import { extractDetail, extractItems, getAction, normalizeActions } from './extract.js'
-import { groupByUrl, missingShows, nearestShow, toShows } from './shows.js'
+import { groupByUrl, missingShows, nearestShow, showDate, toShows } from './shows.js'
 import { enrichEvents } from '../discovery/llm.js'
 import { config } from '../config.js'
 import { logger } from '../logger.js'
@@ -109,7 +109,8 @@ async function hydrateEvent (page, event, detailAction) {
 async function updateShows (site, existing, { event, cards, sharedLink }) {
   await updateLocation(site, existing, event)
   if (sharedLink) return 0
-  const added = missingShows(toShows(cards), existing.shows)
+  const shows = toShows(cards)
+  const added = missingShows(shows, existing.shows)
   if (added.length) {
     await prisma.eventShow.createMany({
       data: added.map((show) => ({ ...show, eventId: existing.id })),
@@ -117,11 +118,23 @@ async function updateShows (site, existing, { event, cards, sharedLink }) {
     })
   }
 
-  const nearest = nearestShow([...existing.shows, ...added])
+  // Проміжок того самого показу змінився (виставку продовжили) або показ
+  // збережено ще до того, як сканер розбирав проміжки
+  const current = []
+  for (const show of existing.shows) {
+    const fresh = shows.find((item) => item.unixTime === show.unixTime)
+    if (fresh?.endUnixTime && fresh.endUnixTime !== show.endUnixTime) {
+      await prisma.eventShow.update({ where: { id: show.id }, data: { endUnixTime: fresh.endUnixTime } })
+      current.push({ ...show, endUnixTime: fresh.endUnixTime })
+    } else current.push(show)
+  }
+
+  const nearest = nearestShow([...current, ...added])
   const data = {}
-  if (nearest && nearest.unixTime !== existing.unixTime) {
+  if (nearest && (nearest.unixTime !== existing.unixTime ||
+    (nearest.endUnixTime && showDate(nearest) !== existing.date))) {
     data.unixTime = nearest.unixTime
-    data.date = formatEventDate(nearest.unixTime)
+    data.date = showDate(nearest)
     data.time = nearest.time
   }
   // Раніше замість картинки зберігалась заглушка lazy-load
@@ -146,6 +159,7 @@ async function updateLocation (site, existing, event) {
 const existingSelect = {
   id: true,
   unixTime: true,
+  date: true,
   image: true,
   shows: true,
   locationId: true,
@@ -190,7 +204,7 @@ async function createEvent (site, group, location) {
   await prisma.event.create({
     data: {
       title: event.title || event.url,
-      date: nearest ? formatEventDate(nearest.unixTime) : String(event.date || '') || null,
+      date: nearest ? showDate(nearest) : String(event.date || '') || null,
       time: nearest ? nearest.time : event.time || null,
       rawLocation: event.location || null,
       ...location,
@@ -493,7 +507,9 @@ export async function scanSites ({ siteId } = {}) {
             status: 'DRAFT',
             OR: [
               { unixTime: null },
-              { unixTime: { gte: Math.floor(Date.now() / 1000) } }
+              { unixTime: { gte: Math.floor(Date.now() / 1000) } },
+              // Виставка, що вже йде: початок минув, кінець — ні
+              { shows: { some: { endUnixTime: { gte: Math.floor(Date.now() / 1000) } } } }
             ]
           },
           orderBy: { unixTime: { sort: 'asc', nulls: 'last' } },

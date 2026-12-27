@@ -1,4 +1,4 @@
-import { clockTime, formatEventDate, normalizePrice, toUnix } from '../utils.js'
+import { clockTime, formatEventDate, normalizePrice, parseDateRange, parseTimeParts, toUnix } from '../utils.js'
 
 /**
  * Зібрати рядки списку за URL: театри показують кожен показ окремою карткою,
@@ -22,6 +22,17 @@ export function groupByUrl (rows) {
 
 /** Показ із картки або сторінки події; null, якщо дату не розібрати. */
 export function toShow (raw) {
+  const range = parseDateRange(raw.date)
+  if (range) {
+    const { year, month, day } = range.start
+    const { hours, minutes } = parseTimeParts(raw.time)
+    return {
+      unixTime: new Date(year, month - 1, day, hours, minutes).getTime() / 1000,
+      endUnixTime: range.endUnix,
+      time: raw.time || null,
+      price: normalizePrice(raw.price)
+    }
+  }
   const unixTime = toUnix(raw.date, raw.time)
   if (!unixTime) return null
   return {
@@ -60,8 +71,17 @@ export function missingShows (shows, existing) {
   )
 }
 
-/** Найближчий майбутній показ, а якщо всі минули — останній. */
+/**
+ * Найближчий показ, що ще не минув (проміжок, який уже йде, теж), а якщо
+ * всі минули — останній.
+ */
 export function nearestShow (shows, now = Math.floor(Date.now() / 1000)) {
   const sorted = [...shows].sort((a, b) => a.unixTime - b.unixTime)
-  return sorted.find((show) => show.unixTime >= now) || sorted.at(-1) || null
+  return sorted.find((show) => (show.endUnixTime ?? show.unixTime) >= now) || sorted.at(-1) || null
+}
+
+/** Дата події за її показом: «20 листопада 2026 — 22 січня 2027» для проміжку. */
+export function showDate (show) {
+  const start = formatEventDate(show.unixTime)
+  return show.endUnixTime ? `${start} — ${formatEventDate(show.endUnixTime)}` : start
 }

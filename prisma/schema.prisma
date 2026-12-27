@@ -66,12 +66,15 @@ model Event {
 
 // Показ події. date/time/unixTime самої події — її найближчий показ.
 model EventShow {
-  id       Int     @id @default(autoincrement())
-  eventId  Int     @map("event_id")
-  event    Event   @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  unixTime Int     @map("unix_time")
-  time     String? // "11:00"; null, якщо на джерелі є лише дата
-  price    String?
+  id          Int     @id @default(autoincrement())
+  eventId     Int     @map("event_id")
+  event       Event   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  unixTime    Int     @map("unix_time")
+  // Кінець показу-проміжку (виставка «20 листопада — 22 січня»): кінець
+  // останнього дня. null — звичайний показ у момент unixTime.
+  endUnixTime Int?    @map("end_unix_time")
+  time        String? // "11:00"; null, якщо на джерелі є лише дата
+  price       String?
 
   @@unique([eventId, unixTime])
   @@index([unixTime])

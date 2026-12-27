@@ -18,7 +18,7 @@ const sortFields = {
 }
 
 const shows = {
-  select: { id: true, unixTime: true, time: true, price: true },
+  select: { id: true, unixTime: true, endUnixTime: true, time: true, price: true },
   orderBy: { unixTime: 'asc' }
 }
 
@@ -51,22 +51,27 @@ export default async function eventRoutes (fastify) {
       where.locationId = hasLocation ? { not: null } : null
     }
     if (dateFrom || dateTo) {
-      // Подія підходить, якщо в період потрапляє хоч один її показ
-      const range = {}
-      where.shows = { some: { unixTime: range } }
+      // Подія підходить, якщо хоч один її показ перетинається з періодом:
+      // починається не пізніше dateTo і закінчується не раніше dateFrom
+      // (звичайний показ закінчується тоді ж, коли починається)
+      const show = {}
+      where.shows = { some: show }
       if (dateFrom) {
         const from = Number.parseInt(dateFrom, 10)
         if (!Number.isInteger(from)) {
           return reply.code(400).send({ error: 'Invalid dateFrom' })
         }
-        range.gte = from
+        show.OR = [
+          { endUnixTime: null, unixTime: { gte: from } },
+          { endUnixTime: { gte: from } }
+        ]
       }
       if (dateTo) {
         const to = Number.parseInt(dateTo, 10)
         if (!Number.isInteger(to)) {
           return reply.code(400).send({ error: 'Invalid dateTo' })
         }
-        range.lte = to
+        show.unixTime = { lte: to }
       }
     }
 
